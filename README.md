@@ -1,4 +1,4 @@
-# Orchestrator MCP v0.1.0
+# Orchestrator MCP v0.2.0-r1
 
 Servidor local con el SDK oficial de TypeScript v2 y transporte stdio. Prepara planes y contratos de trabajo; el agente que lo usa conserva las decisiones y la ejecución.
 
@@ -46,6 +46,14 @@ Después de revisar y guardar los cambios, sube esa rama y abre un PR contra `ma
 - `correct`: propone reparar o buscar evidencia y limita reintentos según el contador del host.
 
 El servidor no usa base de datos, archivos de trabajo, LLM, red, scheduler ni workers. El host debe aplicar los límites y verificar la evidencia; los grupos paralelos por sí solos no evitan conflictos de escritura.
+
+### Migración desde v0.1
+
+- `plan` recibe `{ workId, objective, tasks }`. Cada tarea incluye `id`, `goal` y criterios `acceptance` con `{ id, check }`. `dependsOn` y `constraints` son opcionales. Usa `scope: { kind: "unknown" }` (también es el valor por defecto) si no conoces el alcance. Si declaras alcance, indica `{ kind: "declared", namespace, read, write }`; ambas listas se requieren y `[]` afirma explícitamente que no hay acceso de ese tipo.
+- Conserva en el cliente la tarea original, `contractRevision` y su ancla devuelta en `taskAnchors`. Las otras tres herramientas reciben `contract: { workId, objective, contractRevision, task }` y el `expectedTaskAnchor` opcional. `delegate` conserva el objetivo global en `objective` y el encargo local en `goal`.
+- Lee `isError` del protocolo antes de usar el plan. Un choque declarado devuelve `isError: true` y un diagnóstico JSON con `parallelSafety: "conflict"`; otros errores pueden tener texto sin ese JSON. Un resultado normal con `needs_review` tampoco permite tratar las tareas como independientes, aunque `valid` sea verdadero. Solo `declared_disjoint` supera la comprobación de declaraciones y **no autoriza ejecución**. El cliente verifica dependencias, permisos y aislamiento real.
+- `issues` muestra hasta 32 pares no ordenados, con conflictos confirmados primero; `issueCount` conserva el total. Una onda indica precedencia, no permiso para ejecutar.
+- `audit` sigue comprobando lo reportado; no verifica referencias ni aprueba artefactos. Para `correct`, el cliente inicia `attempt` en 1 y aplica el límite: `maxAttempts: 1` significa que no hay nueva propuesta después del primer intento registrado.
 
 ## Licencia y referencias
 

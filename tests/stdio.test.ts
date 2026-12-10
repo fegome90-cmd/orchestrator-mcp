@@ -4,88 +4,93 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 
-test("official SDK: initialize, list and call all four tools over stdio", {
+test("R1: four tools share identity over real stdio", {
 	timeout: 20000,
 }, async () => {
-	const client = new Client({ name: "orchestrator-smoke", version: "0.1.0" });
+	const client = new Client({ name: "r1-smoke", version: "0.2.0" });
 	const transport = new StdioClientTransport({
 		command: process.execPath,
 		args: [fileURLToPath(new URL("../src/server.js", import.meta.url))],
 	});
 	await client.connect(transport);
 	try {
-		const { tools } = await client.listTools();
-		assert.deepEqual(tools.map((t) => t.name).sort(), [
-			"audit",
-			"correct",
-			"delegate",
-			"plan",
-		]);
-		const criterion = { id: "c1", check: "Test passes" };
-		const task = { id: "t1", goal: "Fix bug", acceptance: [criterion] };
-		const cases = [
-			["plan", { objective: "Fix", tasks: [task] }, "valid", true],
-			["delegate", { task }, "taskId", "t1"],
-			[
-				"audit",
-				{ criteria: [criterion], reports: [] },
-				"status",
-				"evidence_missing",
-			],
-			[
-				"correct",
-				{
-					findings: [
-						{ criterionId: "c1", check: "Test passes", status: "unknown" },
-					],
-					attempt: 1,
-				},
-				"status",
-				"proposed",
-			],
-		] as const;
-		for (const [name, args, key, expected] of cases) {
-			const r = await client.callTool({
-				name,
-				arguments: args as Record<string, unknown>,
-			});
+		assert.deepEqual(
+			(await client.listTools()).tools.map((t) => t.name).sort(),
+			["audit", "correct", "delegate", "plan"],
+		);
+		const call = async (name: string, args: Record<string, unknown>) => {
+			const r = await client.callTool({ name, arguments: args });
 			assert.notEqual(r.isError, true, JSON.stringify(r));
-			const content = r.content.find((c) => c.type === "text");
-			assert.ok(content && content.type === "text");
-			assert.equal(JSON.parse(content.text)[key], expected);
-		}
-		const overlap = await client.callTool({
+			const c = r.content.find((x) => x.type === "text");
+			assert.ok(c && c.type === "text");
+			return JSON.parse(c.text);
+		};
+		const task = {
+			id: "t1",
+			goal: "Fix bug",
+			scope: {
+				kind: "declared",
+				namespace: "test",
+				read: [],
+				write: ["src/x.ts"],
+			},
+			constraints: ["No commit"],
+			acceptance: [{ id: "c1", check: "Test passes" }],
+		};
+		const p = await call("plan", {
+			workId: "test",
+			objective: "Keep the workspace reproducible",
+			tasks: [task],
+		});
+		assert.equal(p.valid, true);
+		const contract = {
+			workId: "test",
+			objective: "Keep the workspace reproducible",
+			contractRevision: p.contractRevision,
+			task,
+		};
+		const expectedTaskAnchor = p.taskAnchors[0].anchor;
+		const b = { contract, expectedTaskAnchor };
+		const d = await call("delegate", { ...b, worker: "synthetic" });
+		assert.equal(d.taskId, "t1");
+		assert.equal(d.objective, "Keep the workspace reproducible");
+		assert.equal(d.goal, "Fix bug");
+		assert.equal(d.assignmentStatus, "assigned");
+		assert.equal(d.doneMarker, "[done]");
+		const a = await call("audit", { ...b, reports: [] });
+		assert.equal(a.status, "evidence_missing");
+		assert.equal(a.taskAnchor, expectedTaskAnchor);
+		const c = await call("correct", { ...b, findings: a.findings, attempt: 1 });
+		assert.equal(c.actions[0].check, "Test passes");
+		assert.equal(c.actions[0].action, "collect_or_verify_evidence");
+		const conflicting = await client.callTool({
 			name: "plan",
 			arguments: {
-				objective: "Fix",
-				tasks: [
-					{ ...task, id: "t1", scope: ["src/x.ts"] },
-					{ ...task, id: "t2", scope: ["src/x.ts"] },
-				],
+				workId: "test",
+				objective: "Keep the workspace reproducible",
+				tasks: [task, { ...task, id: "t2" }],
 			},
 		});
-		assert.equal(overlap.isError, true);
-		const delegated = await client.callTool({
-			name: "delegate",
-			arguments: { task },
+		assert.equal(conflicting.isError, true);
+		const conflictDetail = conflicting.content[0];
+		assert.ok(conflictDetail?.type === "text");
+		assert.equal(JSON.parse(conflictDetail.text).parallelSafety, "conflict");
+		const review = await call("plan", {
+			workId: "test",
+			objective: "Keep the workspace reproducible",
+			tasks: [task, { ...task, id: "t2", scope: { kind: "unknown" } }],
 		});
-		const dtext = (
-			delegated.content.find((c) => c.type === "text") as { text: string }
-		).text;
-		const d = JSON.parse(dtext);
-		assert.equal(d.doneMarker, "[done]");
-		assert.deepEqual(d.reportFields, [
-			"artifacts",
-			"checks_run",
-			"results",
-			"blockers",
-		]);
-		assert.ok(d.report);
+		assert.equal(review.parallelSafety, "needs_review");
 		const invalid = await client.callTool({
+			name: "delegate",
+			arguments: { ...b, expectedTaskAnchor: "0".repeat(64) },
+		});
+		assert.equal(invalid.isError, true);
+		const schemaInvalid = await client.callTool({
 			name: "plan",
 			arguments: { objective: "", tasks: [] },
 		});
-		assert.equal(invalid.isError, true);
+		assert.equal(schemaInvalid.isError, true);
 	} finally {
 		await client.close();
 	}
