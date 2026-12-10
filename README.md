@@ -61,16 +61,26 @@ El host conserva el plan original, `contractRevision` y cada `taskAnchors[].anch
 
 En `audit`, entrega `expectedRevisions: [{criterionId, artifactRevision}]` para las revisiones pertinentes de los criterios. Los `reports` incluyen `criterionId`, `taskAnchor`, `sourceId`, `sourceKind` (worker_report o host_observation), `status` (pass, fail o unknown), y opcionalmente `reference` y `artifactRevision`. El informe se vincula a una tarea concreta, incluso cuando distintas tareas reutilizan el mismo ID de criterio. La salida distingue missing, stale, conflict, reported_fail, reported_pass y unknown. Una referencia o revisión declarada no prueba existencia, ejecución ni veracidad. Una comprobación inconclusa del host que siga siendo pertinente impide dar por resuelto el criterio con un pass reportado; una observación obsoleta no lo bloquea. La aceptación final corresponde al host.
 
-`correct` recibe los mismos datos que `audit` más `history` y `maxRepairs` (2 por criterio de forma predeterminada). No recibe hallazgos libres: calcula las acciones a partir del contrato y los informes originales. Para proponer una reparación exige ancla coincidente, fallo actual con observación declarada del host e historial explícito. El host vincula el fallo de `current.failureKey` a `current.evidenceReference`, que debe coincidir con la referencia de una observación de fallo del host aplicable a la tarea, criterio y revisión. Si falta esa selección o no coincide, se propone recopilar o verificar evidencia, no reparar por orden de los informes. Un primer intento utiliza:
+`correct` recibe los mismos datos que `audit` más `history` y `maxRepairs` (2 por criterio de forma predeterminada). No recibe hallazgos libres: calcula las acciones a partir del contrato y los informes originales. Para proponer una reparación exige ancla coincidente, fallo actual con observación declarada del host e historial explícito. El host vincula el fallo de `current.failureKey` a `current.evidenceReference`, que debe coincidir con la referencia de una observación de fallo del host aplicable a la tarea, criterio y revisión. Si hay un fallo vigente observado por el host y el presupuesto está agotado (`maxRepairs: 0` o `repairsExecuted` ya alcanzó el límite en un historial aplicable), `correct` devuelve `replan_or_escalate` con motivo `repair_budget_exhausted`, incluso si falta la referencia o no coincide. Si queda presupuesto pero la selección falta o no coincide, propone recopilar o verificar evidencia en vez de reparar por orden de los informes. Para un primer intento, añade este campo al cuerpo de la llamada:
 
 ```json
 {
-  "criterionId": "c1",
-  "taskAnchor": "<ancla original conservada por el host>",
-  "repairsExecuted": 0,
-  "current": {"failureKey": "regression", "strategyKey": "fix-1", "evidenceReference": "test.log"}
+  "history": [
+    {
+      "criterionId": "c1",
+      "taskAnchor": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "repairsExecuted": 0,
+      "current": {
+        "failureKey": "regression",
+        "strategyKey": "fix-1",
+        "evidenceReference": "test.log"
+      }
+    }
+  ]
 }
 ```
+
+En la llamada real, sustituye el valor de `taskAnchor` del ejemplo por el ancla original que devolvió `plan` y usa una `evidenceReference` que corresponda al informe vigente del host.
 
 Tras ejecutar una reparación, el host aumenta `repairsExecuted` y proporciona `previous: {failureKey, strategyKey, outcome}` (progress, no_progress o unknown), además del fallo, estrategia y referencia actuales. El host conserva la responsabilidad de asociar semánticamente el fallo con la referencia. Un fallo repetido sin progreso y con la misma estrategia requiere replanteamiento, aunque cambie la revisión del artefacto. Una estrategia diferente es sólo una declaración que el host debe comprobar. El presupuesto agotado impide proponer otra reparación. `recheckCriterionIds` identifica los criterios a volver a comprobar; el host amplía la comprobación si se afectan dependencias.
 
