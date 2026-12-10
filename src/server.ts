@@ -12,8 +12,9 @@ import {
 } from "./core.js";
 
 const instructions =
-	"You are the sole director. Use these optional tools only when useful. Plan proportionally, delegate through your existing host, inspect actual evidence, correct verified defects, and stop when the objective is satisfied. No mandatory pipeline.";
-const result = (value: unknown) => ({
+	"You are the sole director. Use these optional tools only when useful. Keep the original task contract and expected anchor in the host. An anchor matches supplied content, not authorization. Inspect actual evidence and stop when the objective is satisfied. No mandatory pipeline.";
+const result = (value: unknown, isError = false) => ({
+	...(isError ? { isError: true } : {}),
 	content: [{ type: "text" as const, text: JSON.stringify(value) }],
 });
 const annotations = {
@@ -22,27 +23,29 @@ const annotations = {
 	idempotentHint: true,
 	openWorldHint: false,
 };
-
 export function createServer() {
 	const server = new McpServer(
-		{ name: "orchestrator", version: "0.1.0" },
+		{ name: "orchestrator", version: "0.2.0-r1" },
 		{ instructions },
 	);
 	server.registerTool(
 		"plan",
 		{
 			description:
-				"Validate a proposed task graph and return dependency waves. Use only for work with meaningful dependencies; does not generate or verify feasibility of the plan.",
+				"Validate a task graph, identify declared conflicts among unordered tasks and return task anchors. Conflict is a tool error; needs_review is not clearance. Declared scopes and namespaces do not prove isolation. No scheduling or execution.",
 			inputSchema: planInput,
 			annotations,
 		},
-		async (input) => result(plan(input)),
+		async (input) => {
+			const report = plan(input);
+			return result(report, report.parallelSafety === "conflict");
+		},
 	);
 	server.registerTool(
 		"delegate",
 		{
 			description:
-				"Package a scoped assignment with acceptance criteria for an existing worker. Does not launch workers or choose models.",
+				"Package an assignment from a task contract and optional expected anchor retained by the host. No dispatch or model selection.",
 			inputSchema: delegateInput,
 			annotations,
 		},
@@ -52,7 +55,7 @@ export function createServer() {
 		"audit",
 		{
 			description:
-				"Reconcile criteria with supplied reports and references, identifying failures and missing evidence. A reported pass is not independently verified approval.",
+				"Reconcile reports against original task criteria. Reported pass is not independent verification.",
 			inputSchema: auditInput,
 			annotations,
 		},
@@ -62,7 +65,7 @@ export function createServer() {
 		"correct",
 		{
 			description:
-				"Propose focused repair or evidence collection for audit findings, with a retry bound. Does not modify files or execute workers.",
+				"Propose focused repair or evidence collection using original task criteria and the supplied retry bound. No execution.",
 			inputSchema: correctInput,
 			annotations,
 		},
