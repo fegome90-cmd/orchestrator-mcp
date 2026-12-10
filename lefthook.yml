@@ -1,0 +1,12 @@
+# Lefthook release tested with this config: v2.2.2.
+min_version: '2.2.2'
+no_auto_install: true
+skip_lfs: true
+# Use the read-only launcher, not Lefthook's fallback package runners.
+lefthook: node scripts/check-staged.mjs --lefthook
+
+pre-commit:
+  commands:
+    check-staged:
+      run: node scripts/check-staged.mjs
+      stage_fixed: false
