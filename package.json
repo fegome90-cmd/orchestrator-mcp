@@ -1,0 +1,28 @@
+{
+  "name": "orchestrator-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "lint": "biome lint --error-on-warnings src tests",
+    "format": "biome format --write src tests",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "check": "biome check --error-on-warnings src tests && npm run typecheck",
+    "start": "node dist/src/server.js",
+    "test": "npm run build && node --test dist/tests/*.test.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.5.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "@modelcontextprotocol/client": "2.5.0",
+    "@types/node": "26.6.11",
+    "typescript": "7.0.2"
+  }
+}
