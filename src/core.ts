@@ -40,29 +40,45 @@ const fields = { contract: fragment, expectedTaskAnchor: digest.optional() };
 export const delegateInput = z
 	.object({ ...fields, worker: text.optional() })
 	.strict();
+const revision = z.string().trim().min(1).max(256);
 const report = z
 	.object({
 		criterionId: id,
+		taskAnchor: digest,
+		sourceId: id,
+		sourceKind: z.enum(["worker_report", "host_observation"]),
 		status: z.enum(["pass", "fail", "unknown"]),
 		reference: text.optional(),
+		artifactRevision: revision.optional(),
 	})
 	.strict();
-export const auditInput = z
-	.object({ ...fields, reports: z.array(report).max(32) })
+const expectedRevision = z
+	.object({ criterionId: id, artifactRevision: revision })
 	.strict();
-const finding = z
+const auditFields = {
+	...fields,
+	reports: z.array(report).max(32),
+	expectedRevisions: z.array(expectedRevision).max(16).default([]),
+};
+export const auditInput = z.object(auditFields).strict();
+const strategy = z.object({ failureKey: id, strategyKey: id }).strict();
+const recovery = z
 	.object({
 		criterionId: id,
-		status: z.enum(["fail", "unknown"]),
-		reference: text.optional(),
+		taskAnchor: digest,
+		repairsExecuted: z.number().int().min(0).max(10),
+		current: strategy.optional(),
+		previous: strategy
+			.extend({ outcome: z.enum(["progress", "no_progress", "unknown"]) })
+			.strict()
+			.optional(),
 	})
 	.strict();
 export const correctInput = z
 	.object({
-		...fields,
-		findings: z.array(finding).min(1).max(32),
-		attempt: z.number().int().min(1).max(10),
-		maxAttempts: z.number().int().min(1).max(10).default(2),
+		...auditFields,
+		history: z.array(recovery).max(16).default([]),
+		maxRepairs: z.number().int().min(0).max(10).default(2),
 	})
 	.strict();
 
@@ -281,74 +297,304 @@ export function delegate(input: z.infer<typeof delegateInput>) {
 		doneMarker: "[done]",
 		reportFields: ["artifacts", "checks_run", "results", "blockers"],
 		report:
-			"Return artifact references, checks actually run, results and blockers. Do not expand authorized scope. No worker was dispatched.",
+			"Return artifact references, checks actually run, results and blockers with original task anchor, criterion IDs and tested revisions. Do not expand authorized scope. No worker was dispatched.",
 	};
+}
+type Report = z.infer<typeof report>;
+type Source = Pick<Report, "sourceId" | "sourceKind">;
+type Applicability =
+	| "matches_supplied_revision"
+	| "revision_unknown"
+	| "task_anchor_mismatch"
+	| "artifact_revision_mismatch";
+type Evidence = Omit<Report, "criterionId" | "sourceId" | "sourceKind"> & {
+	applicability: Applicability;
+	sources: Source[];
+};
+type AssessmentState =
+	| "missing"
+	| "stale"
+	| "conflict"
+	| "reported_fail"
+	| "reported_pass"
+	| "unknown";
+
+function isStale(e: Evidence) {
+	return (
+		e.applicability === "task_anchor_mismatch" ||
+		e.applicability === "artifact_revision_mismatch"
+	);
+}
+function collectEvidence(
+	reports: Report[],
+	taskAnchor: string,
+	expected?: string,
+): Evidence[] {
+	const groups = new Map<string, Evidence>();
+	for (const r of reports) {
+		const key = JSON.stringify([
+			r.taskAnchor,
+			r.artifactRevision,
+			r.status,
+			r.reference,
+		]);
+		const source = { sourceId: r.sourceId, sourceKind: r.sourceKind };
+		const group = groups.get(key);
+		if (group) {
+			if (
+				!group.sources.some(
+					(s) =>
+						s.sourceId === source.sourceId &&
+						s.sourceKind === source.sourceKind,
+				)
+			)
+				group.sources.push(source);
+			continue;
+		}
+		const applicability: Applicability =
+			r.taskAnchor !== taskAnchor
+				? "task_anchor_mismatch"
+				: expected === undefined || r.artifactRevision === undefined
+					? "revision_unknown"
+					: r.artifactRevision === expected
+						? "matches_supplied_revision"
+						: "artifact_revision_mismatch";
+		groups.set(key, {
+			taskAnchor: r.taskAnchor,
+			artifactRevision: r.artifactRevision,
+			status: r.status,
+			reference: r.reference,
+			applicability,
+			sources: [source],
+		});
+	}
+	return [...groups.values()];
+}
+function assess(evidence: Evidence[]): AssessmentState {
+	if (!evidence.length) return "missing";
+	const relevant = evidence.filter((e) => !isStale(e));
+	if (!relevant.length) return "stale";
+	const current = relevant.filter(
+		(e) => e.applicability === "matches_supplied_revision",
+	);
+	const conflict = relevant.some(
+		(p) =>
+			p.status === "pass" &&
+			p.artifactRevision !== undefined &&
+			relevant.some(
+				(f) => f.status === "fail" && f.artifactRevision === p.artifactRevision,
+			),
+	);
+	if (conflict) return "conflict";
+	if (current.some((e) => e.status === "fail")) return "reported_fail";
+	if (relevant.some((e) => e.status === "fail")) return "unknown";
+	if (current.some((e) => e.status === "pass" && e.reference !== undefined))
+		return "reported_pass";
+	return "unknown";
+}
+function ensureCriteria(
+	criteria: { id: string }[],
+	ids: string[],
+	label: string,
+	unique: boolean,
+) {
+	if (unique) assertUnique(ids, label);
+	const known = new Set(criteria.map((c) => c.id));
+	for (const key of ids)
+		if (!known.has(key))
+			throw new Error(`Unknown criterion in ${label}: ${key}`);
 }
 export function audit(input: z.infer<typeof auditInput>) {
 	const binding = bind(input);
 	const criteria = input.contract.task.acceptance;
-	assertUnique(
+	ensureCriteria(
+		criteria,
 		input.reports.map((r) => r.criterionId),
-		"report criterion ID",
+		"reports",
+		false,
 	);
-	const ids = new Set(criteria.map((c) => c.id));
-	for (const r of input.reports)
-		if (!ids.has(r.criterionId))
-			throw new Error(`Unknown criterion: ${r.criterionId}`);
-	const reports = new Map(input.reports.map((r) => [r.criterionId, r]));
-	const findings: z.infer<typeof finding>[] = [];
-	for (const c of criteria) {
-		const r = reports.get(c.id);
-		if (r?.status === "pass" && r.reference) continue;
-		findings.push({
+	ensureCriteria(
+		criteria,
+		input.expectedRevisions.map((r) => r.criterionId),
+		"expected revisions",
+		true,
+	);
+	const expected = new Map(
+		input.expectedRevisions.map((r) => [r.criterionId, r.artifactRevision]),
+	);
+	const assessments = criteria.map((c) => {
+		const expectedArtifactRevision = expected.get(c.id);
+		const evidence = collectEvidence(
+			input.reports.filter((r) => r.criterionId === c.id),
+			binding.taskAnchor,
+			expectedArtifactRevision,
+		);
+		return {
 			criterionId: c.id,
-			status: r?.status === "fail" && r.reference ? "fail" : "unknown",
-			...(r?.reference ? { reference: r.reference } : {}),
-		});
-	}
-	const status = findings.some((f) => f.status === "fail")
-		? "changes_required"
-		: findings.length
-			? "evidence_missing"
-			: "reported_pass";
+			state: assess(evidence),
+			expectedArtifactRevision,
+			evidence,
+		};
+	});
+	const status =
+		binding.anchorStatus !== "matched_supplied_anchor"
+			? "needs_review"
+			: assessments.some((a) => a.state === "reported_fail")
+				? "reported_fail"
+				: assessments.every((a) => a.state === "reported_pass")
+					? "reported_pass"
+					: "needs_review";
 	return {
 		...binding,
 		status,
-		findings,
-		note: "Report completeness only. Host must inspect evidence and confirm the original anchor. No independent verification or approval.",
+		assessments,
+		note: "All results and provenance are supplied claims. A matching anchor or revision is not proof of authorization, execution or truth. Host must inspect evidence before accepting work.",
+	};
+}
+
+type Assessment = ReturnType<typeof audit>["assessments"][number];
+type Recovery = z.infer<typeof recovery>;
+type Action = {
+	criterionId: string;
+	check: string;
+	action:
+		| "collect_or_verify_evidence"
+		| "repair_then_recheck"
+		| "replan_or_escalate";
+	reason: string;
+	reference?: string;
+	repairNumber?: number;
+	failureKey?: string;
+	strategyKey?: string;
+};
+function nextAction(
+	a: Assessment,
+	check: string,
+	h: Recovery | undefined,
+	anchor: string,
+	maxRepairs: number,
+): Action {
+	const common = { criterionId: a.criterionId, check };
+	const collect = (reason: string): Action => ({
+		...common,
+		action: "collect_or_verify_evidence",
+		reason,
+	});
+	const escalate = (reason: string): Action => ({
+		...common,
+		action: "replan_or_escalate",
+		reason,
+	});
+	if (a.state !== "reported_fail") return collect(a.state);
+	const observed = a.evidence.find(
+		(e) =>
+			e.applicability === "matches_supplied_revision" &&
+			e.status === "fail" &&
+			e.reference !== undefined &&
+			e.sources.some((s) => s.sourceKind === "host_observation"),
+	);
+	if (!observed) return collect("host_observation_required");
+	if (maxRepairs === 0) return escalate("repair_budget_exhausted");
+	if (!h || h.taskAnchor !== anchor) return collect("reconcile_history");
+	if (h.repairsExecuted >= maxRepairs)
+		return escalate("repair_budget_exhausted");
+	if (!h.current) return collect("missing_current_failure_or_strategy");
+	if (h.repairsExecuted > 0) {
+		if (!h.previous || h.previous.outcome === "unknown")
+			return collect("prior_outcome_unknown");
+		if (
+			h.previous.outcome === "no_progress" &&
+			h.previous.strategyKey === h.current.strategyKey
+		)
+			return escalate(
+				h.previous.failureKey === h.current.failureKey
+					? "same_failure_no_progress"
+					: "no_progress_same_strategy",
+			);
+	}
+	return {
+		...common,
+		action: "repair_then_recheck",
+		reason:
+			h.repairsExecuted === 0
+				? "first_repair"
+				: h.previous?.outcome === "no_progress"
+					? "new_strategy_reported"
+					: "progress_reported",
+		reference: observed.reference,
+		repairNumber: h.repairsExecuted + 1,
+		failureKey: h.current.failureKey,
+		strategyKey: h.current.strategyKey,
 	};
 }
 export function correct(input: z.infer<typeof correctInput>) {
-	const binding = bind(input);
-	const criteria = new Map(
-		input.contract.task.acceptance.map((c) => [c.id, c.check]),
+	const {
+		assessments,
+		status: auditStatus,
+		workId,
+		taskId,
+		contractRevision,
+		taskAnchor,
+		anchorStatus,
+	} = audit(input);
+	const binding = {
+		workId,
+		taskId,
+		contractRevision,
+		taskAnchor,
+		anchorStatus,
+	};
+	const criteria = input.contract.task.acceptance;
+	ensureCriteria(
+		criteria,
+		input.history.map((h) => h.criterionId),
+		"recovery history",
+		true,
 	);
-	assertUnique(
-		input.findings.map((f) => f.criterionId),
-		"finding criterion ID",
-	);
-	for (const f of input.findings)
-		if (!criteria.has(f.criterionId))
-			throw new Error(`Unknown criterion: ${f.criterionId}`);
-	if (input.attempt >= input.maxAttempts)
-		return {
-			...binding,
-			status: "replan_or_escalate",
-			actions: [],
-			note: "Retry limit reached; change strategy or report blocker.",
-		};
+	for (const h of input.history)
+		if (h.repairsExecuted === 0 && h.previous !== undefined)
+			throw new Error("Prior repair supplied with zero executed repairs");
+	const history = new Map(input.history.map((h) => [h.criterionId, h]));
+	const checks = new Map(criteria.map((c) => [c.id, c.check]));
+	const actions: Action[] = [];
+	if (binding.anchorStatus === "matched_supplied_anchor") {
+		for (const a of assessments) {
+			if (a.state === "reported_pass") continue;
+			const check = checks.get(a.criterionId);
+			if (check === undefined)
+				throw new Error("Assessment criterion not in contract");
+			actions.push(
+				nextAction(
+					a,
+					check,
+					history.get(a.criterionId),
+					binding.taskAnchor,
+					input.maxRepairs,
+				),
+			);
+		}
+	}
+	const status =
+		binding.anchorStatus !== "matched_supplied_anchor"
+			? "needs_review"
+			: actions.some((a) => a.action === "replan_or_escalate")
+				? "replan_or_escalate"
+				: actions.some((a) => a.action === "repair_then_recheck")
+					? "proposed"
+					: actions.length
+						? "needs_review"
+						: "no_repair_proposed";
 	return {
 		...binding,
-		status: "proposed",
-		nextAttempt: input.attempt + 1,
-		actions: input.findings.map((f) => ({
-			criterionId: f.criterionId,
-			action:
-				f.status === "fail" && f.reference
-					? "repair_then_recheck"
-					: "collect_or_verify_evidence",
-			check: criteria.get(f.criterionId),
-			reference: f.reference,
-		})),
+		auditStatus,
+		status,
+		actions,
+		recheckCriterionIds: actions
+			.filter((a) => a.action === "repair_then_recheck")
+			.map((a) => a.criterionId),
+		note:
+			binding.anchorStatus !== "matched_supplied_anchor"
+				? "Confirm the original host-retained task anchor before proposing a repair."
+				: "Recommendations only. Host validates supplied observations, strategy changes and history, enforces per-criterion repair budget, and rechecks affected dependencies. A changed artifact revision alone is not progress. Unchanged evidence is reusable only while applicable.",
 	};
 }

@@ -25,7 +25,7 @@ const annotations = {
 };
 export function createServer() {
 	const server = new McpServer(
-		{ name: "orchestrator", version: "0.2.0-r1" },
+		{ name: "orchestrator", version: "0.2.0" },
 		{ instructions },
 	);
 	server.registerTool(
@@ -55,7 +55,7 @@ export function createServer() {
 		"audit",
 		{
 			description:
-				"Reconcile reports against original task criteria. Reported pass is not independent verification.",
+				"Reconcile source reports by original task anchor, criterion and supplied artifact revision; preserve stale and conflicting claims. Reported pass is not independent verification.",
 			inputSchema: auditInput,
 			annotations,
 		},
@@ -65,7 +65,7 @@ export function createServer() {
 		"correct",
 		{
 			description:
-				"Propose focused repair or evidence collection using original task criteria and the supplied retry bound. No execution.",
+				"Reconcile the same original reports and propose targeted repair, evidence collection or replanning from host-supplied history. The host enforces the per-criterion repair budget. No execution.",
 			inputSchema: correctInput,
 			annotations,
 		},

@@ -209,79 +209,12 @@ test("substituting original criterion, scope, goal, restrictions, revision or wo
 				correctInput.parse({
 					...b,
 					contract: changed[0],
-					findings: [{ criterionId: "c1", status: "unknown" }],
-					attempt: 1,
+					reports: [],
 				}),
 			),
 		/anchor/,
 	);
 });
-const a = (reports: unknown[]) =>
-	audit(auditInput.parse({ ...bind(), reports }));
-test("R1 preserves report completeness semantics, not verified approval", () => {
-	assert.equal(a([]).status, "evidence_missing");
-	assert.equal(
-		a([{ criterionId: "c1", status: "pass" }]).status,
-		"evidence_missing",
-	);
-	assert.equal(
-		a([
-			{
-				criterionId: "c1",
-				status: "pass",
-				reference: "synthetic/nonexistent.log",
-			},
-		]).status,
-		"reported_pass",
-	);
-	assert.equal(
-		a([{ criterionId: "c1", status: "fail", reference: "log" }]).findings[0]
-			.status,
-		"fail",
-	);
-	assert.equal(
-		a([{ criterionId: "c1", status: "fail" }]).findings[0].status,
-		"unknown",
-	);
-});
-test("R1 rejects unknown or duplicate report IDs", () => {
-	assert.throws(() => a([{ criterionId: "other", status: "pass" }]), /Unknown/);
-	assert.throws(
-		() =>
-			a([
-				{ criterionId: "c1", status: "pass" },
-				{ criterionId: "c1", status: "fail" },
-			]),
-		/Duplicate/,
-	);
-});
-test("correct derives check, rejects unknown criteria and retains bounded retry semantics", () => {
-	const b = bind();
-	const findings = [
-		{ criterionId: "c1", status: "fail", reference: "test.log" },
-	];
-	const input = correctInput.parse({ ...b, findings, attempt: 1 });
-	const first = correct(input);
-	assert.equal(first.actions[0].check, c.check);
-	assert.equal(first.actions[0].action, "repair_then_recheck");
-	assert.deepEqual(first, correct(input));
-	assert.equal(
-		correct(correctInput.parse({ ...b, findings, attempt: 2 })).status,
-		"replan_or_escalate",
-	);
-	assert.throws(
-		() =>
-			correct(
-				correctInput.parse({
-					...b,
-					findings: [{ criterionId: "other", status: "unknown" }],
-					attempt: 1,
-				}),
-			),
-		/Unknown/,
-	);
-});
-
 test("declared scope distinguishes an empty declaration from omitted lists", () => {
 	const a = t("a");
 	const b = t("b", [], declared(["x"]));
@@ -334,4 +267,337 @@ test("relative path checks apply before a plan can emit task anchors", () => {
 	const assignment = delegate(delegateInput.parse(bind(task)));
 	assert.deepEqual(assignment.scope, declared(["src/x.ts"]));
 	assert.equal(assignment.anchorStatus, "matched_supplied_anchor");
+});
+
+const b = bind();
+const revisions = [{ criterionId: "c1", artifactRevision: "r2" }];
+const reported = (overrides: Record<string, unknown> = {}) => ({
+	criterionId: "c1",
+	taskAnchor: b.expectedTaskAnchor,
+	sourceId: "worker-a",
+	sourceKind: "worker_report",
+	status: "pass",
+	reference: "test.log",
+	artifactRevision: "r2",
+	...overrides,
+});
+const observation = (overrides: Record<string, unknown> = {}) =>
+	reported({
+		sourceId: "host",
+		sourceKind: "host_observation",
+		status: "fail",
+		...overrides,
+	});
+const a = (reports: unknown[], expectedRevisions: unknown[] = revisions) =>
+	audit(auditInput.parse({ ...b, reports, expectedRevisions }));
+const h = (overrides: Record<string, unknown> = {}) => ({
+	criterionId: "c1",
+	taskAnchor: b.expectedTaskAnchor,
+	repairsExecuted: 0,
+	current: { failureKey: "regression", strategyKey: "fix-1" },
+	...overrides,
+});
+const r = (
+	reports: unknown[],
+	history: unknown[] = [],
+	maxRepairs = 2,
+	expectedRevisions: unknown[] = revisions,
+) =>
+	correct(
+		correctInput.parse({
+			...b,
+			reports,
+			history,
+			maxRepairs,
+			expectedRevisions,
+		}),
+	);
+const previous = {
+	failureKey: "regression",
+	strategyKey: "fix-1",
+	outcome: "no_progress",
+};
+
+test("missing evidence and missing revision never imply success", () => {
+	assert.equal(a([]).assessments[0].state, "missing");
+	assert.equal(
+		a([reported({ reference: undefined })]).assessments[0].state,
+		"unknown",
+	);
+	assert.equal(
+		a([reported({ artifactRevision: undefined })]).assessments[0].state,
+		"unknown",
+	);
+	assert.equal(a([reported()], []).assessments[0].state, "unknown");
+	assert.equal(a([reported()], []).status, "needs_review");
+});
+test("a reference and matching declared revision remain a reported claim, never verified", () => {
+	const x = a([reported({ reference: "synthetic/nonexistent.log" })]);
+	assert.equal(x.status, "reported_pass");
+	assert.equal(
+		x.assessments[0].evidence[0].applicability,
+		"matches_supplied_revision",
+	);
+	assert.match(x.note, /supplied claims/);
+	assert.equal(r([reported()]).status, "no_repair_proposed");
+	const unanchored = audit(
+		auditInput.parse({
+			contract: b.contract,
+			reports: [reported()],
+			expectedRevisions: revisions,
+		}),
+	);
+	assert.equal(unanchored.anchorStatus, "not_provided");
+	assert.equal(unanchored.status, "needs_review");
+});
+test("stale task anchors and artifact revisions are retained", () => {
+	const x = a([
+		reported({ artifactRevision: "r1" }),
+		reported({ taskAnchor: "0".repeat(64) }),
+	]);
+	assert.equal(x.assessments[0].state, "stale");
+	assert.deepEqual(
+		x.assessments[0].evidence.map((e) => e.applicability),
+		["artifact_revision_mismatch", "task_anchor_mismatch"],
+	);
+	assert.equal(
+		r([reported({ artifactRevision: "r1" })]).actions[0].reason,
+		"stale",
+	);
+});
+test("report for another task with same criterion ID cannot satisfy original task", () => {
+	const aTask = t("a");
+	const other = t("other");
+	const p2 = p([aTask, other]);
+	const first = p2.taskAnchors.find((x) => x.taskId === "a");
+	const second = p2.taskAnchors.find((x) => x.taskId === "other");
+	assert.ok(first && second);
+	const x = audit(
+		auditInput.parse({
+			contract: {
+				workId: "work",
+				objective: "Ship",
+				contractRevision: p2.contractRevision,
+				task: aTask,
+			},
+			expectedTaskAnchor: first.anchor,
+			expectedRevisions: revisions,
+			reports: [reported({ taskAnchor: second.anchor })],
+		}),
+	);
+	assert.equal(x.assessments[0].state, "stale");
+});
+test("same revision contradictory reports retained and routed to evidence review", () => {
+	const reports = [reported(), observation()];
+	const x = a(reports);
+	assert.equal(x.assessments[0].state, "conflict");
+	assert.equal(x.assessments[0].evidence.length, 2);
+	assert.equal(x.status, "needs_review");
+	assert.equal(r(reports, [h()]).actions[0].reason, "conflict");
+	assert.equal(a(reports, []).assessments[0].state, "conflict");
+});
+test("stale contradictions do not invalidate current report; unresolved failure does", () => {
+	const stale = a([reported(), observation({ artifactRevision: "r1" })]);
+	assert.equal(stale.assessments[0].state, "reported_pass");
+	assert.equal(stale.assessments[0].evidence.length, 2);
+	const uncertain = a([
+		reported(),
+		observation({ artifactRevision: undefined }),
+	]);
+	assert.equal(uncertain.assessments[0].state, "unknown");
+});
+test("identical reports collapse without losing source provenance", () => {
+	const x = a([
+		reported(),
+		reported(),
+		reported({ sourceId: "worker-b" }),
+		reported({ reference: "other.log" }),
+	]);
+	const e = x.assessments[0].evidence;
+	assert.equal(e.length, 2);
+	assert.deepEqual(e[0].sources, [
+		{ sourceId: "worker-a", sourceKind: "worker_report" },
+		{ sourceId: "worker-b", sourceKind: "worker_report" },
+	]);
+	assert.equal(e[1].reference, "other.log");
+});
+test("reported failure without backing is retained and needs verification", () => {
+	const x = a([observation({ reference: undefined })]);
+	assert.equal(x.assessments[0].state, "reported_fail");
+	assert.equal(x.assessments[0].evidence[0].status, "fail");
+	assert.equal(
+		r([observation({ reference: undefined })], [h()]).actions[0].reason,
+		"host_observation_required",
+	);
+	assert.equal(
+		r([reported({ status: "fail" })], [h()]).actions[0].reason,
+		"host_observation_required",
+	);
+});
+test("repair requires original anchor and explicit host recovery context", () => {
+	const reports = [observation()];
+	assert.equal(r(reports).actions[0].reason, "reconcile_history");
+	assert.equal(
+		r(reports, [h({ taskAnchor: "0".repeat(64) })]).actions[0].reason,
+		"reconcile_history",
+	);
+	assert.equal(
+		r(reports, [h({ current: undefined })]).actions[0].reason,
+		"missing_current_failure_or_strategy",
+	);
+	const x = correct(
+		correctInput.parse({
+			contract: b.contract,
+			reports,
+			expectedRevisions: revisions,
+			history: [h()],
+		}),
+	);
+	assert.equal(x.status, "needs_review");
+	assert.deepEqual(x.actions, []);
+});
+test("first repair derives original check and does not spend budget on repeated calls", () => {
+	const input = correctInput.parse({
+		...b,
+		reports: [observation()],
+		expectedRevisions: revisions,
+		history: [h()],
+	});
+	const x = correct(input);
+	assert.equal(x.status, "proposed");
+	assert.deepEqual(x.actions, [
+		{
+			criterionId: "c1",
+			check: c.check,
+			action: "repair_then_recheck",
+			reason: "first_repair",
+			reference: "test.log",
+			repairNumber: 1,
+			failureKey: "regression",
+			strategyKey: "fix-1",
+		},
+	]);
+	assert.deepEqual(x.recheckCriterionIds, ["c1"]);
+	assert.deepEqual(correct(input), x);
+});
+test("repeated failure without progress escalates even if artifact revision changes", () => {
+	const history = [h({ repairsExecuted: 1, previous })];
+	assert.equal(
+		r([observation()], history).actions[0].reason,
+		"same_failure_no_progress",
+	);
+	const x = r([observation({ artifactRevision: "r3" })], history, 2, [
+		{ criterionId: "c1", artifactRevision: "r3" },
+	]);
+	assert.equal(x.status, "replan_or_escalate");
+	assert.equal(x.actions[0].reason, "same_failure_no_progress");
+	assert.deepEqual(x.recheckCriterionIds, []);
+});
+test("a new reported strategy may use second repair, but budget is terminal", () => {
+	const changed = { failureKey: "regression", strategyKey: "fix-2" };
+	const history = [h({ repairsExecuted: 1, current: changed, previous })];
+	assert.equal(r([observation()], history).actions[0].repairNumber, 2);
+	assert.equal(
+		r([observation()], history).actions[0].reason,
+		"new_strategy_reported",
+	);
+	assert.equal(
+		r([observation()], [h({ repairsExecuted: 2, current: changed, previous })])
+			.actions[0].reason,
+		"repair_budget_exhausted",
+	);
+	assert.equal(
+		r([observation()], [], 0).actions[0].reason,
+		"repair_budget_exhausted",
+	);
+});
+test("prior outcome unknown does not allow another repair; reported progress may", () => {
+	assert.equal(
+		r([observation()], [h({ repairsExecuted: 1 })]).actions[0].reason,
+		"prior_outcome_unknown",
+	);
+	assert.equal(
+		r(
+			[observation()],
+			[
+				h({
+					repairsExecuted: 1,
+					previous: { ...previous, outcome: "unknown" },
+				}),
+			],
+		).actions[0].reason,
+		"prior_outcome_unknown",
+	);
+	assert.equal(
+		r(
+			[observation()],
+			[
+				h({
+					repairsExecuted: 1,
+					previous: { ...previous, outcome: "progress" },
+				}),
+			],
+		).actions[0].reason,
+		"progress_reported",
+	);
+});
+test("correction targets only affected criterion and independent evidence retains applicability", () => {
+	const task = {
+		...t("a"),
+		acceptance: [c, { id: "c2", check: "Other test" }],
+	};
+	const bound = bind(task);
+	const anchor = bound.expectedTaskAnchor;
+	const reports = [
+		observation({ taskAnchor: anchor }),
+		reported({ criterionId: "c2", taskAnchor: anchor, artifactRevision: "q1" }),
+	];
+	const expectedRevisions = [
+		...revisions,
+		{ criterionId: "c2", artifactRevision: "q1" },
+	];
+	const x = correct(
+		correctInput.parse({
+			...bound,
+			reports,
+			expectedRevisions,
+			history: [h({ taskAnchor: anchor })],
+		}),
+	);
+	assert.deepEqual(x.recheckCriterionIds, ["c1"]);
+	assert.equal(x.actions.length, 1);
+	const next = audit(
+		auditInput.parse({
+			...bound,
+			reports,
+			expectedRevisions: [
+				{ criterionId: "c1", artifactRevision: "r3" },
+				expectedRevisions[1],
+			],
+		}),
+	);
+	assert.deepEqual(
+		next.assessments.map((a) => a.state),
+		["stale", "reported_pass"],
+	);
+});
+test("unknown criterion, duplicate revision, duplicate history and impossible history rejected", () => {
+	assert.throws(
+		() => a([reported({ criterionId: "other" })]),
+		/Unknown criterion/,
+	);
+	assert.throws(
+		() => a([], [{ criterionId: "other", artifactRevision: "r2" }]),
+		/Unknown criterion/,
+	);
+	assert.throws(() => a([], [...revisions, ...revisions]), /Duplicate/);
+	assert.throws(() => r([observation()], [h(), h()]), /Duplicate/);
+	assert.throws(
+		() => r([observation()], [h({ criterionId: "other" })]),
+		/Unknown criterion/,
+	);
+	assert.throws(() => r([observation()], [h({ previous })]), /zero executed/);
+	assert.throws(() =>
+		correctInput.parse({ ...b, reports: [], findings: [], attempt: 1 }),
+	);
 });
