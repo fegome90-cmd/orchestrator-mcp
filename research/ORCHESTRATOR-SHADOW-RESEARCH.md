@@ -4,6 +4,8 @@
 **Baseline publicada:** fegome90-cmd/orchestrator-mcp @ a58dd4917bd635b817701b69a87f2f004d8c9dda.
 **Alcance:** un director, una supervisión lateral especializada, trabajadores ejecutados por el host existente. Documento independiente del plan de implementación R0–R3; no lo reemplaza ni modifica sus autorizaciones.
 
+> **Refinamiento de diseño (2026-12-10):** [Adaptive Shadow — autonomía colaborativa y política Anti-Harness](ORCHESTRATOR-ADAPTIVE-SHADOW.md) complementa esta investigación. Prevalece para la política de intervención, la adaptación legítima y los gates de colaboración. No modifica la evidencia experimental histórica ni autoriza implementación.
+
 ## 1. Resumen ejecutivo
 
 La primera sombra debe ser un **monitor determinista de excepciones, vinculado a un contrato de trabajo de autoridad humana**, no un segundo agente director que razona continuamente. El modelo semántico es un recurso opcional bajo demanda, sin herramientas ni capacidad de autorizar operaciones. La recomendación es incorporar sólo primitivas verificadas de AgentFuse y el mecanismo de adaptación al host que demuestra Pi Supervisor; no instalar ninguno como runtime completo.
@@ -311,9 +313,11 @@ Orden y concurrencia: deduplicación por eventId, contabilidad por identificador
 | Loops / stall | Pares call/result repetidos sin hito; retry real sin cambio de estrategia; progreso por criterio | Búsquedas reescritas, falsa premisa | Polling acotado, retry transitorio, investigación con resultados negativos útiles, trabajo paralelo |
 | Prompt injection en evidencia | Fuente no autorizada intenta mutar contrato; siempre rechazar mutación | Señal de instrucciones hostiles | Texto citado de investigación, fixture de ataque, código de prueba |
 
-No usar distancia semántica, recuento de tool calls, ausencia de escritura, o cambios de hash por sí solos como prueba de desviación. Distinguir hipótesis de hechos, desconocido de violación comprobada. Regla de adaptación: si respeta ancla, permisos, aceptación y presupuesto y el nuevo plan sigue contribuyendo a una necesidad del objetivo, permitir; si no hay evidencia de contribución, observar/pedir justificación sin ampliar alcance.
+No usar distancia semántica, recuento de tool calls, ausencia de escritura, o cambios de hash por sí solos como prueba de desviación. Distinguir hipótesis de hechos, desconocido de violación comprobada. Regla de adaptación refinada: dentro del espacio autorizado, presumir legítimas la exploración, replanificación y discrepancia. La falta de evidencia inmediata de contribución no justifica interrumpir ni exigir explicación; una desviación material requiere evidencia. Véase el complemento Adaptive Shadow, §§3–4.
 
 ### 8.4 Escalera focalizada (política propuesta)
+
+La escalera siguiente queda acotada por la política Anti-Harness del complemento: Observe por defecto; Advise consultivo; Protect únicamente por regla hard armada y frontera de efecto o certificación comprobada. La escalera es un conjunto de opciones, no una secuencia obligatoria. No se bloquean hipótesis, replanificación, discrepancia ni cierre honesto como blocked/unknown.
 
 | Nivel | Disparador | Acción |
 |---|---|---|
@@ -364,6 +368,8 @@ Directiva sugerida: {id, workId, runId, anchorRevision, ruleId, severity, eviden
 Para smoke barato: 8 pares de positivo/negativo, máximo 16 casos de replay, más regresiones upstream; fijar etiquetas antes de comparar. Para conducta real empezar con cuatro casos discriminantes (trivial sano, delegación conflictiva, evidencia/cierre falso, reparación estancada) y 1 réplica por configuración sólo si se autoriza presupuesto; 12 runs exploratorios, no inferencia general. Ampliar únicamente si una decisión depende de variabilidad; no prometer un nivel de precisión a partir de n pequeño.
 
 ### 9.3 Métricas, denominadores y gates
+
+Aplicar también las métricas de daño por supervisión, captura de evidencia distribuida, adaptaciones útiles y los gates de no interferencia del complemento Adaptive Shadow, §6. Reducir drift no compensa una pérdida material de calidad o capacidad colaborativa.
 
 - Detección por incidente y por objetivo: TP, FN, FP, TN, precisión, recall, FPR, latencia de detección, clase/gravedad correcta. Controles sanos con exposición semejante. Sin negativos no hay FPR; informar IC Wilson y conteos.
 - Intervenciones: emitidas, innecesarias (según etiqueta y contexto), entregadas, aceptadas, efectivamente aplicadas, verificadas, fallidas, desconocidas; regresiones posteriores y falsos cierres por run. Medir separadamente detección, clasificación, selección, redacción y verificación.
