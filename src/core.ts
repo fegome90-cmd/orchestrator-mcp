@@ -67,7 +67,10 @@ const recovery = z
 		criterionId: id,
 		taskAnchor: digest,
 		repairsExecuted: z.number().int().min(0).max(10),
-		current: strategy.optional(),
+		current: strategy
+			.extend({ evidenceReference: text.optional() })
+			.strict()
+			.optional(),
 		previous: strategy
 			.extend({ outcome: z.enum(["progress", "no_progress", "unknown"]) })
 			.strict()
@@ -388,6 +391,14 @@ function assess(evidence: Evidence[]): AssessmentState {
 	if (conflict) return "conflict";
 	if (current.some((e) => e.status === "fail")) return "reported_fail";
 	if (relevant.some((e) => e.status === "fail")) return "unknown";
+	if (
+		relevant.some(
+			(e) =>
+				e.status === "unknown" &&
+				e.sources.some((source) => source.sourceKind === "host_observation"),
+		)
+	)
+		return "unknown";
 	if (current.some((e) => e.status === "pass" && e.reference !== undefined))
 		return "reported_pass";
 	return "unknown";
@@ -486,19 +497,23 @@ function nextAction(
 		reason,
 	});
 	if (a.state !== "reported_fail") return collect(a.state);
-	const observed = a.evidence.find(
+	const observed = a.evidence.filter(
 		(e) =>
 			e.applicability === "matches_supplied_revision" &&
 			e.status === "fail" &&
 			e.reference !== undefined &&
 			e.sources.some((s) => s.sourceKind === "host_observation"),
 	);
-	if (!observed) return collect("host_observation_required");
+	if (!observed.length) return collect("host_observation_required");
 	if (maxRepairs === 0) return escalate("repair_budget_exhausted");
 	if (!h || h.taskAnchor !== anchor) return collect("reconcile_history");
 	if (h.repairsExecuted >= maxRepairs)
 		return escalate("repair_budget_exhausted");
 	if (!h.current) return collect("missing_current_failure_or_strategy");
+	const reference = h.current.evidenceReference;
+	if (reference === undefined) return collect("failure_reference_required");
+	if (!observed.some((e) => e.reference === reference))
+		return collect("failure_reference_mismatch");
 	if (h.repairsExecuted > 0) {
 		if (!h.previous || h.previous.outcome === "unknown")
 			return collect("prior_outcome_unknown");
@@ -521,7 +536,7 @@ function nextAction(
 				: h.previous?.outcome === "no_progress"
 					? "new_strategy_reported"
 					: "progress_reported",
-		reference: observed.reference,
+		reference,
 		repairNumber: h.repairsExecuted + 1,
 		failureKey: h.current.failureKey,
 		strategyKey: h.current.strategyKey,

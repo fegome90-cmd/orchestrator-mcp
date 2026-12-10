@@ -294,7 +294,11 @@ const h = (overrides: Record<string, unknown> = {}) => ({
 	criterionId: "c1",
 	taskAnchor: b.expectedTaskAnchor,
 	repairsExecuted: 0,
-	current: { failureKey: "regression", strategyKey: "fix-1" },
+	current: {
+		failureKey: "regression",
+		strategyKey: "fix-1",
+		evidenceReference: "test.log",
+	},
 	...overrides,
 });
 const r = (
@@ -494,7 +498,11 @@ test("repeated failure without progress escalates even if artifact revision chan
 	assert.deepEqual(x.recheckCriterionIds, []);
 });
 test("a new reported strategy may use second repair, but budget is terminal", () => {
-	const changed = { failureKey: "regression", strategyKey: "fix-2" };
+	const changed = {
+		failureKey: "regression",
+		strategyKey: "fix-2",
+		evidenceReference: "test.log",
+	};
 	const history = [h({ repairsExecuted: 1, current: changed, previous })];
 	assert.equal(r([observation()], history).actions[0].repairNumber, 2);
 	assert.equal(
@@ -599,5 +607,107 @@ test("unknown criterion, duplicate revision, duplicate history and impossible hi
 	assert.throws(() => r([observation()], [h({ previous })]), /zero executed/);
 	assert.throws(() =>
 		correctInput.parse({ ...b, reports: [], findings: [], attempt: 1 }),
+	);
+});
+
+test("H01: repair requires an explicit failure evidence selection", () => {
+	const reports = [
+		observation({ reference: "test-a.log" }),
+		observation({ reference: "test-b.log" }),
+	];
+	const history = [
+		h({ current: { failureKey: "test-b", strategyKey: "fix-b" } }),
+	];
+	const result = r(reports, history);
+	assert.equal(result.actions[0].action, "collect_or_verify_evidence");
+});
+
+test("H02: relevant inconclusive host observation prevents a worker-only pass", () => {
+	const reports = [
+		reported(),
+		observation({ status: "unknown", reference: "host-check.log" }),
+	];
+	assert.equal(a(reports).assessments[0].state, "unknown");
+	assert.equal(a(reports).status, "needs_review");
+	assert.equal(r(reports).actions[0].action, "collect_or_verify_evidence");
+});
+
+test("H01: selected current host failure is independent of report order", () => {
+	const reports = [
+		observation({ reference: "test-a.log" }),
+		observation({ reference: "test-b.log" }),
+	];
+	const history = [
+		h({
+			current: {
+				failureKey: "test-b",
+				strategyKey: "fix-b",
+				evidenceReference: "test-b.log",
+			},
+		}),
+	];
+	for (const ordered of [reports, [...reports].reverse()]) {
+		const result = r(ordered, history);
+		assert.equal(result.status, "proposed");
+		assert.equal(result.actions[0].action, "repair_then_recheck");
+		assert.equal(result.actions[0].reference, "test-b.log");
+		assert.equal(result.actions[0].failureKey, "test-b");
+	}
+});
+
+test("H01: stale, worker-only and absent selected evidence cannot authorize repair", () => {
+	const reports = [
+		observation({ reference: "test-a.log" }),
+		observation({ reference: "stale.log", artifactRevision: "r1" }),
+		reported({ reference: "worker.log", status: "fail" }),
+		observation({ reference: "foreign.log", taskAnchor: "0".repeat(64) }),
+	];
+	for (const evidenceReference of [
+		"missing.log",
+		"stale.log",
+		"worker.log",
+		"foreign.log",
+	]) {
+		const history = [
+			h({
+				current: {
+					failureKey: "test-b",
+					strategyKey: "fix-b",
+					evidenceReference,
+				},
+			}),
+		];
+		const x = r(reports, history);
+		assert.equal(x.status, "needs_review");
+		assert.equal(x.actions[0].action, "collect_or_verify_evidence");
+		assert.equal(x.actions[0].reason, "failure_reference_mismatch");
+		assert.deepEqual(x.recheckCriterionIds, []);
+	}
+});
+
+test("H01: even a single current failure needs a host-selected reference", () => {
+	const x = r(
+		[observation()],
+		[h({ current: { failureKey: "regression", strategyKey: "fix-1" } })],
+	);
+	assert.equal(x.actions[0].reason, "failure_reference_required");
+	assert.equal(x.actions[0].action, "collect_or_verify_evidence");
+});
+
+test("H02: host uncertainty of unknown revision remains pending, stale uncertainty does not", () => {
+	const uncertain = observation({
+		status: "unknown",
+		artifactRevision: undefined,
+	});
+	assert.equal(a([reported(), uncertain]).assessments[0].state, "unknown");
+	const stale = observation({ status: "unknown", artifactRevision: "r1" });
+	assert.equal(a([reported(), stale]).status, "reported_pass");
+	const other = observation({ status: "unknown", taskAnchor: "0".repeat(64) });
+	assert.equal(a([reported(), other]).status, "reported_pass");
+	assert.equal(r([reported(), stale]).status, "no_repair_proposed");
+	assert.equal(
+		a([reported(), reported({ status: "unknown", sourceId: "worker-b" })])
+			.status,
+		"reported_pass",
 	);
 });

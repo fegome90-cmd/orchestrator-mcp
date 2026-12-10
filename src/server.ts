@@ -55,7 +55,7 @@ export function createServer() {
 		"audit",
 		{
 			description:
-				"Reconcile source reports by original task anchor, criterion and supplied artifact revision; preserve stale and conflicting claims. Reported pass is not independent verification.",
+				"Reconcile source reports by original task anchor, criterion and supplied artifact revision; preserve stale, conflicting and relevant inconclusive host claims. Reported pass is not independent verification.",
 			inputSchema: auditInput,
 			annotations,
 		},
@@ -65,7 +65,7 @@ export function createServer() {
 		"correct",
 		{
 			description:
-				"Reconcile the same original reports and propose targeted repair, evidence collection or replanning from host-supplied history. The host enforces the per-criterion repair budget. No execution.",
+				"Reconcile the same original reports and propose targeted repair, evidence collection or replanning from host-supplied history with an explicit matching current failure reference. The host enforces the per-criterion repair budget. No execution.",
 			inputSchema: correctInput,
 			annotations,
 		},

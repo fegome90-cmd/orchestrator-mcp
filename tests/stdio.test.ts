@@ -87,13 +87,64 @@ test("v0.2: four tools share identity and reconcile evidence over real stdio", {
 				criterionId: "c1",
 				taskAnchor: expectedTaskAnchor,
 				repairsExecuted: 0,
-				current: { failureKey: "regression", strategyKey: "fix-1" },
+				current: {
+					failureKey: "regression",
+					strategyKey: "fix-1",
+					evidenceReference: "synthetic-test.log",
+				},
 			},
 		];
 		const c = await call("correct", { ...auditArgs, history });
 		assert.equal(c.actions[0].check, "Test passes");
 		assert.equal(c.actions[0].action, "repair_then_recheck");
 		assert.deepEqual(c.recheckCriterionIds, ["c1"]);
+
+		const twoFailures = [report, { ...report, reference: "second.log" }];
+		const unresolved = await call("correct", {
+			...auditArgs,
+			reports: twoFailures,
+			history: [
+				{
+					...history[0],
+					current: { failureKey: "second", strategyKey: "fix-second" },
+				},
+			],
+		});
+		assert.equal(unresolved.actions[0].action, "collect_or_verify_evidence");
+		assert.equal(unresolved.actions[0].reason, "failure_reference_required");
+		const selectedHistory = [
+			{
+				...history[0],
+				current: {
+					failureKey: "second",
+					strategyKey: "fix-second",
+					evidenceReference: "second.log",
+				},
+			},
+		];
+		for (const reports of [twoFailures, [...twoFailures].reverse()]) {
+			const selected = await call("correct", {
+				...auditArgs,
+				reports,
+				history: selectedHistory,
+			});
+			assert.equal(selected.actions[0].action, "repair_then_recheck");
+			assert.equal(selected.actions[0].reference, "second.log");
+			assert.equal(selected.actions[0].failureKey, "second");
+		}
+		const uncertainArgs = {
+			...auditArgs,
+			reports: [
+				{ ...stale, artifactRevision: "r2" },
+				{ ...report, status: "unknown" },
+			],
+		};
+		const uncertain = await call("audit", uncertainArgs);
+		assert.equal(uncertain.assessments[0].state, "unknown");
+		assert.equal(uncertain.status, "needs_review");
+		const pending = await call("correct", uncertainArgs);
+		assert.equal(pending.actions[0].action, "collect_or_verify_evidence");
+		assert.equal(pending.status, "needs_review");
 		const exhausted = await call("correct", {
 			...auditArgs,
 			history: [{ ...history[0], repairsExecuted: 2 }],
