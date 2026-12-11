@@ -10,6 +10,7 @@ import {
 	plan,
 	planInput,
 } from "./core.js";
+import { shadowFromEnvironment } from "./shadow.js";
 
 const instructions =
 	"You are the sole director. Use these optional tools only when useful. Keep the original task contract and expected anchor in the host. An anchor matches supplied content, not authorization. Inspect actual evidence and stop when the objective is satisfied. No mandatory pipeline.";
@@ -24,6 +25,14 @@ const annotations = {
 	openWorldHint: false,
 };
 export function createServer() {
+	const reference = process.env.ORCHESTRATOR_SHADOW_PLAN_JSON;
+	// stderr is diagnostic only, never a message to the director.
+	if (reference !== undefined) process.stderr.on("error", () => {});
+	const shadow = shadowFromEnvironment(reference, (diagnostic) => {
+		if (!process.stderr.destroyed && !process.stderr.writableNeedDrain) {
+			process.stderr.write(`${JSON.stringify(diagnostic)}\n`);
+		}
+	});
 	const server = new McpServer(
 		{ name: "orchestrator", version: "0.2.0" },
 		{ instructions },
@@ -38,6 +47,7 @@ export function createServer() {
 		},
 		async (input) => {
 			const report = plan(input);
+			shadow?.observePlan(input);
 			return result(report, report.parallelSafety === "conflict");
 		},
 	);
@@ -49,7 +59,11 @@ export function createServer() {
 			inputSchema: delegateInput,
 			annotations,
 		},
-		async (input) => result(delegate(input)),
+		async (input) => {
+			const report = delegate(input);
+			shadow?.observeBinding("delegate", input.contract, report);
+			return result(report);
+		},
 	);
 	server.registerTool(
 		"audit",
@@ -59,7 +73,11 @@ export function createServer() {
 			inputSchema: auditInput,
 			annotations,
 		},
-		async (input) => result(audit(input)),
+		async (input) => {
+			const report = audit(input);
+			shadow?.observeBinding("audit", input.contract, report);
+			return result(report);
+		},
 	);
 	server.registerTool(
 		"correct",
@@ -69,7 +87,11 @@ export function createServer() {
 			inputSchema: correctInput,
 			annotations,
 		},
-		async (input) => result(correct(input)),
+		async (input) => {
+			const report = correct(input);
+			shadow?.observeBinding("correct", input.contract, report);
+			return result(report);
+		},
 	);
 	return server;
 }

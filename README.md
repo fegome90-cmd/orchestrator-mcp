@@ -131,6 +131,53 @@ Tras ejecutar una reparación, el host aumenta `repairsExecuted` y proporciona `
 
 No hay base de datos, archivos de trabajo, llamadas a LLM, red, scheduler ni workers. El servidor no tiene acceso a los resultados reales: los informes, claves de estrategia y contador del host no están autenticados. La función es idempotente y el host aplica el presupuesto. No hay aprobación ni reparación automática.
 
+### Adaptive Shadow (experimental, Observe)
+
+Por defecto está **desactivada**. Para observar un trabajo, el host puede iniciar
+el MCP con la variable de entorno `ORCHESTRATOR_SHADOW_PLAN_JSON`, que contiene
+el JSON de un plan aceptado por el usuario/host con el mismo esquema de `plan`.
+Ejemplo sintético, desde la raíz del repo compilado:
+
+```sh
+ORCHESTRATOR_SHADOW_PLAN_JSON='{"workId":"demo","objective":"Corregir el defecto","tasks":[{"id":"t1","goal":"Reparar","acceptance":[{"id":"c1","check":"Prueba de regresión aprobada"}]}]}' npm start
+```
+
+En un cliente stdio, configura esa variable en el entorno del servidor MCP.
+El servidor conserva una copia de referencia independiente de las llamadas del
+modelo y reutiliza las anclas canónicas de v0.2. No actualiza esa referencia
+cuando recibe una llamada a `plan`. El host puede cambiarla reiniciando el
+servidor con un plan expresamente autorizado. No incluyas secretos ni datos
+sensibles en el plan o identificadores.
+
+Las cuatro herramientas y sus respuestas permanecen iguales. Los diagnósticos
+JSON de `adaptive_shadow` salen exclusivamente por stderr: `ready` (referencia
+cargada), `objective_text_differs` (comparación textual, no juicio semántico),
+`task_anchor_differs` o `task_not_in_reference` (discrepancia con la revisión
+de referencia), `revision_unbound` (cobertura desconocida, no infracción).
+Una replanificación con objetivo intacto no se clasifica automáticamente como
+drift ni exige aprobación de la sombra; su autorización sigue siendo externa.
+Se emite como máximo un aviso por tarea de referencia y uno por cada categoría
+global en el proceso, sin retransmitir texto del objetivo, restricciones o
+informes. Una configuración inválida o excesiva (>64 KiB) emite
+`config_invalid` y desactiva la observación sin impedir trabajar.
+
+Esta primera capacidad sólo observa llamadas MCP que llegan a producir una
+respuesta de lógica de negocio, para el `workId` configurado. No ve tools
+externos, decisiones internas, trabajadores ni operaciones directas del host;
+no autentica autorización, no declara evidencia verificada y no bloquea,
+corrige, reinicia ni envía mensajes al agente. El canal stderr es best-effort:
+el host debe consumirlo y puede perder mensajes por backpressure o fallo de
+transporte; la ausencia de avisos no certifica cobertura. No es un ledger de
+auditoría, ni una frontera de seguridad contra procesos con el mismo acceso
+local. Una revisión distinta queda sin comparación de ancla de tarea. No hay
+servicios, archivos de estado, modelos adicionales ni nuevos tools. Desactivar
+la variable y reiniciar restaura el funcionamiento sin observador.
+
+Criterio Anti-Harness: preservar exploración, discrepancia, elección de
+trabajadores y replanificación legítima. Cualquier futura intervención
+consultiva o bloqueo autorizado requiere evidencia de utilidad, capacidad real
+del host y pruebas de no interferencia; no es una capacidad implementada aquí.
+
 ### Migración desde v0.1
 
 Los esquemas de entrada cambiaron. Sustituye el alcance antiguo por alcance tipado, conserva el contrato original y las anclas de `plan`, y comparte ese fragmento con `delegate`, `audit` y `correct`. En vez de `findings/attempt/maxAttempts`, `correct` recibe informes originales y el historial por criterio. No se mantiene una segunda API interna. Las skills y clientes que consumían v0.1 deben adaptarse antes de registrar v0.2 de forma permanente. La evaluación de utilidad y de consumo en coordinación real se realizará sobre el MCP completo.
