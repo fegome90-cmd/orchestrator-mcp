@@ -48,3 +48,11 @@ node tests/r1-picker.browser.mjs > "$test_dir/r1-picker-regression.html"
 ```
 
 Abre el archivo generado. Debe mostrar `PASS` al final de la página: comprueba que reelegir el mismo modelo conserva el esfuerzo y el mensaje, y que cambiar de modelo reinicia el esfuerzo y oculta el mensaje anterior. La prueba usa un navegador real; `npm test` no la ejecuta.
+
+En los PRs a `main`, el job `chromium` ejecuta el mismo fixture con Chromium headless a 320, 390 y 728 px. Comprueba cuatro casos por ancho: mismo modelo y modelo distinto, en el director y en un worker. Para repetirlo, instala el navegador en el proyecto:
+
+```sh
+npm ci
+PLAYWRIGHT_BROWSERS_PATH=0 npm exec --no -- playwright install --only-shell chromium
+PLAYWRIGHT_BROWSERS_PATH=0 npm run test:browser
+```
