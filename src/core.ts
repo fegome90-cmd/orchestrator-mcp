@@ -98,7 +98,7 @@ const report = z
 			"ID of the original acceptance criterion this report addresses.",
 		),
 		taskAnchor: digest.describe(
-			"Original task anchor this report pertains to.",
+			"Task anchor recorded by the report source. Preserve it as reported, even when it differs from expectedTaskAnchor.",
 		),
 		sourceId: id.describe("Identifier of the source making this claim."),
 		sourceKind: z

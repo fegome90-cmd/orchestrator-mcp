@@ -65,7 +65,7 @@ export function createServer() {
 		"correct",
 		{
 			description:
-				"Propose evidence collection, repair and recheck, or escalation without executing anything. No actions without the original task anchor. A repair requires a current host_observation failure with a reference and history for the same criterion and anchor with a matching evidenceReference. The host enforces the per-criterion repair budget.",
+				"Propose evidence collection, repair and recheck, or escalation without executing anything. Pass the same complete reports and expectedRevisions as for audit, including contradictory claims. No actions without the original task anchor. A repair requires a current host_observation failure with a reference and history for the same criterion and anchor with a matching evidenceReference. The host enforces the per-criterion repair budget.",
 			inputSchema: correctInput,
 			annotations,
 		},
