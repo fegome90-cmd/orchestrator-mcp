@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Selector portable de Orchestrator R1</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light dark}
+main{color:var(--foreground,CanvasText);font:14px/1.45 var(--font-sans,system-ui,sans-serif)}
+main,form,#roles{display:flex;flex-direction:column;gap:11px;min-width:0}
+p{margin:0}
+.intro{display:flex;flex-direction:column;gap:4px}
+p.desc,small{color:var(--muted-foreground,var(--foreground,CanvasText));font-size:12px}
+fieldset{margin:0;padding:8px 12px 11px;min-width:0;border:1px solid var(--border,ButtonBorder);border-radius:var(--radius,8px)}
+legend{padding:0 6px;font-weight:700}
+.fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:7px 12px;padding-top:8px}
+label{display:flex;flex-direction:column;gap:3px;min-width:0;font-size:13px}
+select,textarea{width:100%;min-width:0;padding:7px 9px;border:1px solid var(--border,ButtonBorder);border-radius:var(--radius,8px);background:var(--background,Canvas);color:var(--foreground,CanvasText);font:inherit}
+select{min-height:36px}
+select:disabled{color:var(--muted-foreground,var(--foreground,CanvasText))}
+select:focus-visible,textarea:focus-visible,button:focus-visible{outline:2px solid var(--ring,var(--foreground,CanvasText));outline-offset:2px}
+.model{min-width:0}
+.field-label{display:block;font-size:13px;margin-bottom:3px}
+.model summary,.model-off,.model input[type=search]{width:100%;min-width:0;min-height:36px;padding:7px 9px;border:1px solid var(--border,ButtonBorder);border-radius:var(--radius,8px);background:var(--background,Canvas);color:var(--foreground,CanvasText);font:inherit}
+.model summary{cursor:pointer;overflow-wrap:anywhere}
+.model-off{display:block;color:var(--muted-foreground,var(--foreground,CanvasText))}
+.model-tools{display:flex;flex-direction:column;gap:7px;padding-top:8px}
+.model-list{max-height:152px;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;border:1px solid var(--border,ButtonBorder);border-radius:var(--radius,8px);background:var(--card,var(--background,Canvas));padding:3px}
+.model-list:focus-visible,.model summary:focus-visible,.model input[type=search]:focus-visible{outline:2px solid var(--ring,var(--foreground,CanvasText));outline-offset:2px}
+.model-list .model-option{display:block;width:100%;min-height:36px;text-align:left;white-space:normal;overflow-wrap:anywhere;background:transparent;color:var(--foreground,CanvasText);border:none;padding:6px 8px;font-size:12.5px;font-weight:500}
+.model-list .model-option:hover,.model-list .model-option:focus-visible,.model-list .model-option[aria-pressed=true]{background:var(--secondary,ButtonFace);color:var(--secondary-foreground,var(--foreground,CanvasText))}
+.model-option small{display:block;font-size:11px}
+.model-list .empty{padding:8px}
+.pager,.pager-buttons{display:flex;flex-wrap:wrap;gap:5px 8px;align-items:center}
+.pager{justify-content:space-between}
+button.compact{min-height:32px;padding:4px 8px;font-size:12px}
+.page-jump{display:flex;flex-direction:row;align-items:center;gap:5px;font-size:12px}
+.page-jump input{min-height:32px;width:5em;padding:4px 7px;border:1px solid var(--border,ButtonBorder);border-radius:var(--radius,8px);background:var(--background,Canvas);color:var(--foreground,CanvasText);font:inherit}
+.page-jump input:focus-visible{outline:2px solid var(--ring,var(--foreground,CanvasText));outline-offset:2px}
+button:disabled{cursor:default;opacity:.55}
+.hint:not(:empty){display:block;padding-top:5px}
+.actions{display:flex;flex-wrap:wrap;align-items:center;gap:7px 12px}
+button{min-height:38px;padding:8px 12px;border:1px solid transparent;border-radius:var(--radius,8px);background:var(--primary,Highlight);color:var(--primary-foreground,HighlightText);font:inherit;font-weight:700;cursor:pointer}
+button.secondary{border-color:var(--border,ButtonBorder);background:var(--secondary,ButtonFace);color:var(--secondary-foreground,var(--foreground,CanvasText))}
+#result{display:flex;flex-direction:column;gap:8px}
+textarea{min-height:122px;resize:vertical}
+[hidden]{display:none!important}
+@media(max-width:480px){.fields .provider,.fields .model{grid-column:1/-1}}
+</style></head>
+<body><main>
+<div class="intro">
+<p>Selecciona instancia, modelo, esfuerzo y permisos por rol. Las instancias no elegibles siguen visibles con su motivo.</p>
+<p><small>Los permisos de un worker no pueden superar los del director. La ficha no consulta cuentas ni ejecuta agentes.</small></p>
+<label>Catálogo local de T3 (JSON)<input id="catalog-file" type="file" accept=".json,application/json"></label>
+<small id="catalog-status" role="status">Catálogo de ejemplo. Carga un archivo local para preparar una selección real.</small>
+</div>
+<form id="form">
+<template id="role-template">
+<fieldset>
+  <legend></legend>
+  <p class="desc"></p>
+  <div class="fields">
+    <label class="provider">Instancia T3<select id="role-provider"></select></label>
+    <div class="model">
+      <span class="field-label" id="role-model-label">Modelo</span>
+      <input type="hidden" id="role-model">
+      <span class="model-off" id="role-model-off">Elige instancia primero</span>
+      <details id="role-browser" hidden>
+        <summary id="role-summary" aria-describedby="role-model-label">Explorar modelos</summary>
+        <div class="model-tools">
+          <label>Buscar modelo<input type="search" id="role-search" maxlength="180" autocomplete="off" placeholder="Nombre o ID"></label>
+          <div class="model-list" role="group" aria-label="Modelos de {rol}" id="role-list" tabindex="0"></div>
+          <div class="pager">
+            <small id="role-count" aria-live="polite"></small>
+            <div class="pager-buttons"><label class="page-jump" id="role-page-jump" hidden>Página <input type="number" min="1" step="1" inputmode="numeric" id="role-page" value="1" aria-label="Ir a página de modelos de {rol}"></label><button class="secondary compact" id="role-prev" type="button" aria-label="Ver modelos anteriores de {rol}">Anterior</button><button class="secondary compact" id="role-next" type="button" aria-label="Ver más modelos de {rol}">Siguiente</button></div>
+          </div>
+        </div>
+      </details>
+    </div>
+    <label><span id="role-effort-label">Esfuerzo</span><select id="role-effort" disabled></select></label>
+    <label>Permisos T3<select id="role-perm" aria-describedby="role-perm-hint" disabled></select></label>
+  </div>
+  <small class="hint" id="role-perm-hint"></small>
+</fieldset>
+</template>
+<div id="roles"></div>
+<div class="actions"><button id="prepare" type="submit" disabled>Preparar selección</button><small>Los workers pueden quedar pendientes. Esto no cambia permisos ni inicia la prueba.</small></div>
+<div id="result" hidden>
+  <label>Mensaje para este hilo<textarea id="out" readonly rows="7"></textarea></label>
+  <div class="actions"><button id="copy" class="secondary" type="button">Copiar selección</button><small>Pégala y envíala en el chat; la ficha no la envía.</small></div>
+</div>
+<small id="status" role="status" aria-live="polite" hidden></small>
+<p><small>Busca por nombre o ID. El catálogo es una instantánea y no confirma cuota. La prueba sigue siendo de solo lectura.</small></p>
+</form>
+</main>
+<script id="catalog" type="application/json">[{"id":"demo-director","label":"Proveedor de ejemplo A","canDirect":true,"canWork":true,"modes":["approval-required","full-access"],"models":[{"id":"demo/alpha","label":"Modelo de ejemplo Alfa","effort":{"id":"thinking","values":["low","high"]}}]},{"id":"demo-worker","label":"Proveedor de ejemplo B","canDirect":false,"canWork":true,"modes":["approval-required","full-access"],"models":[{"id":"demo/beta","label":"Modelo de ejemplo Beta","effort":null}]}]</script>
+<script>
+const el=id=>document.getElementById(id);
+const roles=[
+  ['d','Director','Valida el plan con R1 y prepara los encargos.','director'],
+  ['a','Worker A','Lee la primera línea de README.md.','workerA'],
+  ['b','Worker B','Lee el campo name de package.json.','workerB']
+];
+const cap=['approval-required','auto-accept-edits','auto','full-access'];
+const maxBytes=1_000_000;
+let providers=parseCatalog(el('catalog').textContent);
+let hasLocalCatalog=false;
+const perms={
+  'approval-required':['Supervisado','Pide aprobación para comandos y cambios.'],
+  'auto-accept-edits':['Aceptar ediciones','Acepta ediciones; los comandos pueden pedir aprobación.'],
+  'auto':['Auto','El proveedor revisa acciones y puede pedir aprobación.'],
+  'full-access':['Acceso completo','T3 no pide aprobación para comandos ni cambios de rutina.']
+};
+const effortLabels={off:'Desactivado',minimal:'Mínimo',low:'Bajo',medium:'Medio',high:'Alto',xhigh:'Muy alto',max:'Máximo',ultra:'Ultra',ultrathink:'Ultrathink','t3:default':'Predeterminado de T3',none:'Ninguna'};
+function label(s){return typeof s==='string'&&s.trim()&&s.length<=240&&!/[\u0000-\u001f\u007f]/.test(s);}
+function identifier(s){return label(s)&&!/[\s"<>]/.test(s);}
+function unique(list){return new Set(list).size===list.length;}
+function parseCatalog(text){
+  let rows;
+  try{rows=JSON.parse(text);}catch{throw Error('JSON inválido.');}
+  if(!Array.isArray(rows)||!rows.length||rows.length>64)throw Error('Se esperaba una lista de 1 a 64 instancias.');
+  const parsed=rows.map((p,i)=>{
+    const instance='Instancia '+(i+1)+': ';
+    if(!p||!identifier(p.id)||!label(p.label)||typeof p.canDirect!=='boolean'||typeof p.canWork!=='boolean')
+      throw Error(instance+'faltan id, label o roles compatibles.');
+    if(!Array.isArray(p.modes)||!unique(p.modes)||!p.modes.every(mode=>cap.includes(mode))||!Array.isArray(p.models))
+      throw Error(instance+'permisos o modelos inválidos.');
+    if((p.canDirect||p.canWork)&&(!p.modes.length||!p.models.length))throw Error(instance+'un rol habilitado necesita modelos y permisos.');
+    const models=p.models.map((m,j)=>{
+      if(!m||!identifier(m.id)||!label(m.label))throw Error(instance+'modelo '+(j+1)+' inválido.');
+      const e=m.effort;
+      if(e!=null&&(!identifier(e.id)||!Array.isArray(e.values)||!e.values.length||!unique(e.values)||!e.values.every(identifier)))
+        throw Error(instance+'esfuerzo del modelo '+(j+1)+' inválido.');
+      return {id:m.id,label:m.label,effort:e==null?null:{id:e.id,values:e.values}};
+    });
+    if(!unique(models.map(m=>m.id)))throw Error(instance+'hay modelos duplicados.');
+    return {id:p.id,label:p.label,canDirect:p.canDirect,canWork:p.canWork,modes:p.modes,models,
+      partial:p.partial===true,note:label(p.note)?p.note:'',blockedLabel:label(p.blockedLabel)?p.blockedLabel:'no disponible',
+      directorBlockedLabel:label(p.directorBlockedLabel)?p.directorBlockedLabel:'R1 no disponible para dirigir'};
+  });
+  if(!unique(parsed.map(p=>p.id)))throw Error('Hay instancias duplicadas.');
+  return parsed;
+}
+function op(select,value,label,disabled=false){
+  const option=document.createElement('option');
+  option.value=value; option.textContent=label; option.disabled=disabled;
+  select.appendChild(option);
+}
+const eligible=(id,p)=>Boolean(p&&(id==='d'?p.canDirect:p.canWork));
+function provider(id){
+  const p=providers.find(row=>row.id===el(id+'-provider').value);
+  return eligible(id,p)?p:undefined;
+}
+function providerLabel(id,p){
+  if(eligible(id,p))return p.label;
+  return p.label+' · '+(id==='d'&&p.canWork?p.directorBlockedLabel:p.blockedLabel);
+}
+const model=id=>provider(id)?.models.find(m=>m.id===el(id+'-model').value);
+function choices(node,placeholder,items,keep){
+  const old=keep?node.value:'';
+  node.replaceChildren();
+  op(node,'',placeholder);
+  items.forEach(([v,l])=>op(node,v,l));
+  node.value=items.some(([v])=>v===old)?old:'';
+  node.disabled=!items.length;
+  node.required=Boolean(items.length);
+  return old!==''&&node.value==='';
+}
+const modelPageSize=24;
+const starts=Object.fromEntries(roles.map(([id])=>[id,0]));
+const modelEnds={};
+function key(s){return s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();}
+function models(id){
+  const p=provider(id);
+  el(id+'-model').value='';
+  el(id+'-browser').hidden=!p;
+  el(id+'-browser').open=false;
+  el(id+'-model-off').hidden=Boolean(p);
+  el(id+'-summary').textContent='Explorar modelos'+(p?' ('+p.models.length+')':'');
+  el(id+'-search').value='';
+  starts[id]=0;
+  drawModels(id);
+}
+function drawModels(id,fromEnd=false){
+  const p=provider(id);
+  const list=el(id+'-list');
+  const tokens=key(el(id+'-search').value).trim().split(/\s+/).filter(Boolean);
+  const found=(p?.models??[]).filter(m=>tokens.every(t=>key(m.label+' '+m.id).includes(t)));
+  const last=Math.max(0,Math.ceil(found.length/modelPageSize)-1);
+  const page=starts[id]=Math.min(last,Math.max(0,starts[id]));
+  const first=page*modelPageSize;
+  const shown=found.slice(first,first+modelPageSize);
+  list.replaceChildren();
+  if(!shown.length&&p){
+    const empty=document.createElement('p');
+    empty.className='empty';
+    empty.textContent='No hay coincidencias en esta lista.';
+    list.append(empty);
+  }
+  for(const m of shown){
+    const button=document.createElement('button');
+    button.type='button';
+    button.className='model-option';
+    button.dataset.modelId=m.id;
+    button.setAttribute('aria-pressed',String(m.id===el(id+'-model').value));
+    button.textContent=m.label;
+    if(m.id!==m.label){
+      const sub=document.createElement('small');
+      sub.textContent=m.id;
+      button.append(sub);
+    }
+    button.addEventListener('click',()=>{
+      if(provider(id)?.id!==p.id)return;
+      const selection=el(id+'-model');
+      if(selection.value!==m.id){
+        selection.value=m.id;
+        el(id+'-summary').textContent=m.label;
+        invalidate();
+        efforts(id);
+      }
+      el(id+'-browser').open=false;
+      el(id+'-summary').focus();
+    });
+    list.append(button);
+  }
+  list.scrollTop=fromEnd?list.scrollHeight:0;
+  modelEnds[id]=last;
+  el(id+'-page-jump').hidden=last===0;
+  el(id+'-page').max=String(last+1);
+  el(id+'-page').value=String(page+1);
+  refreshModelButtons(id);
+  el(id+'-count').textContent=(shown.length?(first+1)+'–'+(first+shown.length)+' de '+found.length:'0 modelos')+(p?.partial?' · catálogo parcial':'');
+}
+function refreshModelButtons(id){
+  const list=el(id+'-list');
+  const limit=Math.max(0,list.scrollHeight-list.clientHeight);
+  el(id+'-prev').disabled=starts[id]===0&&list.scrollTop<=1;
+  el(id+'-next').disabled=starts[id]>=(modelEnds[id]??0)&&list.scrollTop+1>=limit;
+}
+function stepModels(id,delta){
+  const list=el(id+'-list');
+  const limit=Math.max(0,list.scrollHeight-list.clientHeight);
+  const top=list.scrollTop;
+  if(delta>0?top+1<limit:top>1){
+    list.scrollTop=Math.max(0,Math.min(limit,top+delta*Math.max(32,list.clientHeight-40)));
+    refreshModelButtons(id);
+    return;
+  }
+  starts[id]+=delta;
+  drawModels(id,delta<0);
+}
+function efforts(id){
+  const m=model(id), effort=m?.effort;
+  el(id+'-effort-label').textContent=effort?.id==='variant'?'Variante del modelo':'Esfuerzo';
+  choices(el(id+'-effort'),m?effort?(effort.id==='variant'?'Elige una variante':'Elige el esfuerzo'):'No configurable':'Elige modelo primero',effort?effort.values.map(v=>[v,effortLabels[v]||v]):[],false);
+}
+function allowed(id,p){
+  if(!p)return [];
+  const max=id==='d'?cap.length-1:cap.indexOf(el('d-perm').value);
+  return cap.filter((m,i)=>i<=max&&p.modes.includes(m));
+}
+function hint(id){
+  const p=provider(id), value=el(id+'-perm').value;
+  if(!p){el(id+'-perm-hint').textContent='';return;}
+  const text=[];
+  if(value&&perms[value])text.push(perms[value][1]);
+  if(id==='d')text.push('Antes de iniciar, comprueba que este director tiene acceso a R1.');
+  if(id!=='d'&&!el('d-perm').value)text.push('Elige los permisos del director para ver los de este worker.');
+  if(value==='auto'&&p.note)text.push(p.note);
+  el(id+'-perm-hint').textContent=text.join(' ');
+}
+function modes(id,keep){
+  const p=provider(id), options=allowed(id,p);
+  const placeholder=!p?'Elige instancia primero':id!=='d'&&!el('d-perm').value?'Elige permisos del director':!options.length?'Sin permisos compatibles':'Elige los permisos';
+  const reset=choices(el(id+'-perm'),placeholder,options.map(value=>[value,perms[value][0]]),keep);
+  hint(id);
+  return reset;
+}
+function status(message){
+  el('status').textContent=message;
+  el('status').hidden=!message;
+}
+function invalidate(){
+  el('result').hidden=true;
+  status('');
+}
+function resetSelections(){
+  for(const [id] of roles){
+    const select=el(id+'-provider');
+    select.replaceChildren();
+    op(select,'',id==='d'?'Elige instancia':'Sin elegir todavía');
+    providers.forEach(p=>op(select,p.id,providerLabel(id,p),!eligible(id,p)));
+    models(id);efforts(id);modes(id,false);
+  }
+  el('out').value='';
+  invalidate();
+}
+roles.forEach(([id,title,description])=>{
+  const nodes=el('role-template').content.cloneNode(true);
+  nodes.querySelector('legend').textContent=title;
+  nodes.querySelector('.desc').textContent=description;
+  for(const node of nodes.querySelectorAll('[id], [aria-describedby], [aria-label]')){
+    if(node.id)node.id=node.id.replace(/^role-/,id+'-');
+    const describes=node.getAttribute('aria-describedby');
+    if(describes)node.setAttribute('aria-describedby',describes.replace(/^role-/,id+'-'));
+    const name=node.getAttribute('aria-label');
+    if(name)node.setAttribute('aria-label',name.replace('{rol}',title));
+  }
+  el('roles').append(nodes);
+  const ps=el(id+'-provider');
+  ps.required=id==='d';
+  ps.addEventListener('change',()=>{
+    invalidate();models(id);efforts(id);modes(id,false);
+    if(id==='d'){modes('a',true);modes('b',true);}
+  });
+  el(id+'-browser').addEventListener('toggle',()=>{
+    if(!el(id+'-browser').open)return;
+    roles.forEach(([other])=>{if(id!==other)el(other+'-browser').open=false;});
+    drawModels(id);
+  });
+  el(id+'-search').addEventListener('input',()=>{starts[id]=0;drawModels(id);});
+  el(id+'-search').addEventListener('keydown',event=>{if(event.key==='Enter')event.preventDefault();});
+  el(id+'-prev').addEventListener('click',()=>stepModels(id,-1));
+  el(id+'-next').addEventListener('click',()=>stepModels(id,1));
+  el(id+'-list').addEventListener('scroll',()=>refreshModelButtons(id));
+  const jump=()=>{const n=Number(el(id+'-page').value);if(Number.isInteger(n)&&n>0)starts[id]=n-1;drawModels(id);};
+  el(id+'-page').addEventListener('change',jump);
+  el(id+'-page').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();jump();}});
+  el(id+'-effort').addEventListener('change',invalidate);
+  el(id+'-perm').addEventListener('change',()=>{
+    invalidate();hint(id);
+    if(id==='d'){
+      const a=modes('a',true), b=modes('b',true);
+      if(a||b)status('El nuevo límite del director dejó un permiso incompatible. Vuelve a elegirlo.');
+    }
+  });
+});
+resetSelections();
+el('catalog-file').addEventListener('change',async event=>{
+  const input=event.currentTarget, file=input.files?.[0];
+  if(!file)return;
+  input.disabled=true;
+  el('prepare').disabled=true;
+  invalidate();
+  try{
+    if(file.size>maxBytes)throw Error('El archivo supera 1 MB.');
+    providers=parseCatalog(await file.text());
+    hasLocalCatalog=true;
+    resetSelections();
+    el('catalog-status').textContent='Catálogo local cargado: '+providers.length+' instancias.';
+  }catch(error){
+    el('catalog-status').textContent='No se cargó el catálogo. '+(error instanceof Error?error.message:'No se pudo leer el archivo.');
+  }finally{
+    input.value='';
+    input.disabled=false;
+    el('prepare').disabled=!hasLocalCatalog;
+  }
+});
+el('form').addEventListener('submit',event=>{
+  event.preventDefault();
+  if(!hasLocalCatalog||el('prepare').disabled)return;
+  const selection={};
+  for(const [id,label,,key] of roles){
+    const p=provider(id), m=model(id);
+    if(!p&&id!=='d'&&!el(id+'-provider').value){selection[key]=null;continue;}
+    const e=el(id+'-effort').value, perm=el(id+'-perm').value;
+    if(!p||!m||!allowed(id,p).includes(perm)||(m.effort&&!m.effort.values.includes(e))){
+      status('Completa los ajustes compatibles para '+label+'.');return;
+    }
+    selection[key]={providerInstanceId:p.id,model:m.id,runtimeMode:perm,
+      options:m.effort?[{id:m.effort.id,value:e}]:[]};
+  }
+  el('out').value=[
+    'Mis elecciones para la prueba de solo lectura de Orchestrator R1:',
+    JSON.stringify(selection,null,2),
+    'Comprueba la selección antes de iniciar. Esto no autoriza cambiar permisos del hilo ni despachar workers.'
+  ].join('\n');
+  el('result').hidden=false;
+  status('Selección preparada.');
+  el('out').focus();
+});
+el('copy').addEventListener('click',()=>{
+  const out=el('out');
+  out.focus();out.select();
+  let copied=false;
+  try{copied=document.execCommand('copy');}catch(_){}
+  status(copied?'Copiado. Pega y envía el mensaje en este chat.':'Texto seleccionado. Cópialo con ⌘C o Ctrl+C y pégalo en el chat.');
+});
+</script></body></html>
