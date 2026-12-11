@@ -14,9 +14,11 @@ const scope = z.discriminatedUnion("kind", [
 	z
 		.object({
 			kind: z.literal("declared"),
-			namespace: id,
-			read: list,
-			write: list,
+			namespace: id.describe(
+				"Logical namespace for comparing declared paths, not an isolation boundary.",
+			),
+			read: list.describe("Relative logical paths the task may read."),
+			write: list.describe("Relative logical paths the task may write."),
 		})
 		.strict(),
 ]);
@@ -24,64 +26,184 @@ export const task = z
 	.object({
 		id,
 		goal: text,
-		dependsOn: z.array(id).max(32).default([]),
-		scope: scope.default({ kind: "unknown" }),
-		constraints: list.default([]),
-		acceptance: z.array(criterion).min(1).max(16),
+		dependsOn: z
+			.array(id)
+			.max(32)
+			.default([])
+			.describe("IDs of tasks in this plan that must finish before this task."),
+		scope: scope
+			.default({ kind: "unknown" })
+			.describe(
+				"Declared read/write scope, or unknown. A declaration does not prove isolation.",
+			),
+		constraints: list
+			.default([])
+			.describe("Limits the host expects the worker to respect."),
+		acceptance: z
+			.array(criterion)
+			.min(1)
+			.max(16)
+			.describe(
+				"Checks used to judge this task; reuse their IDs when reporting evidence.",
+			),
 	})
 	.strict();
 export const planInput = z
-	.object({ workId: id, objective: text, tasks: z.array(task).min(1).max(32) })
+	.object({
+		workId: id.describe("Host-assigned ID for this unit of work."),
+		objective: text.describe("Overall objective shared by all tasks."),
+		tasks: z
+			.array(task)
+			.min(1)
+			.max(32)
+			.describe(
+				"Task contracts with unique IDs; retain these inputs and the returned revision and anchors in the host.",
+			),
+	})
 	.strict();
 export const fragment = z
-	.object({ workId: id, objective: text, contractRevision: digest, task })
+	.object({
+		workId: id,
+		objective: text,
+		contractRevision: digest.describe(
+			"64-character lowercase hex contract revision returned by plan, not an artifact revision.",
+		),
+		task,
+	})
 	.strict();
-const fields = { contract: fragment, expectedTaskAnchor: digest.optional() };
+const fields = {
+	contract: fragment.describe(
+		"Original work ID, objective, plan revision and task contract retained by the host.",
+	),
+	expectedTaskAnchor: digest
+		.optional()
+		.describe(
+			"Original task anchor returned by plan and retained by the host. Optional input; without it audit returns needs_review and correct returns no actions. A mismatch is an error.",
+		),
+};
 export const delegateInput = z
-	.object({ ...fields, worker: text.optional() })
+	.object({
+		...fields,
+		worker: text
+			.optional()
+			.describe(
+				"Label for a worker already chosen by the host; does not select a worker or model or dispatch anything.",
+			),
+	})
 	.strict();
 const revision = z.string().trim().min(1).max(256);
 const report = z
 	.object({
-		criterionId: id,
-		taskAnchor: digest,
-		sourceId: id,
-		sourceKind: z.enum(["worker_report", "host_observation"]),
+		criterionId: id.describe(
+			"ID of the original acceptance criterion this report addresses.",
+		),
+		taskAnchor: digest.describe(
+			"Original task anchor this report pertains to.",
+		),
+		sourceId: id.describe("Identifier of the source making this claim."),
+		sourceKind: z
+			.enum(["worker_report", "host_observation"])
+			.describe(
+				"Whether the claim came from a worker or the host. Only a host_observation can supply a failure eligible for repair.",
+			),
 		status: z.enum(["pass", "fail", "unknown"]),
-		reference: text.optional(),
-		artifactRevision: revision.optional(),
+		reference: text
+			.optional()
+			.describe(
+				"Reference to the evidence. Needed for a current pass to support reported_pass and for a current host failure to be eligible for repair.",
+			),
+		artifactRevision: revision
+			.optional()
+			.describe(
+				"Opaque identifier of the artifact revision tested. Match it to the expected artifact revision for this criterion, not to the plan digest.",
+			),
 	})
 	.strict();
 const expectedRevision = z
-	.object({ criterionId: id, artifactRevision: revision })
+	.object({
+		criterionId: id.describe(
+			"ID of the original acceptance criterion being checked.",
+		),
+		artifactRevision: revision.describe(
+			"Opaque identifier of the current artifact revision the host expects this criterion to be checked against.",
+		),
+	})
 	.strict();
 const auditFields = {
 	...fields,
-	reports: z.array(report).max(32),
-	expectedRevisions: z.array(expectedRevision).max(16).default([]),
+	reports: z
+		.array(report)
+		.max(32)
+		.describe(
+			"Evidence claims to reconcile, including any stale, conflicting or inconclusive claims.",
+		),
+	expectedRevisions: z
+		.array(expectedRevision)
+		.max(16)
+		.default([])
+		.describe(
+			"Expected artifact revisions from the host, at most one per criterion. Without a matching revision the evidence does not count as current.",
+		),
 };
 export const auditInput = z.object(auditFields).strict();
 const strategy = z.object({ failureKey: id, strategyKey: id }).strict();
 const recovery = z
 	.object({
-		criterionId: id,
-		taskAnchor: digest,
-		repairsExecuted: z.number().int().min(0).max(10),
+		criterionId: id.describe(
+			"ID of the original acceptance criterion tracked by this history entry.",
+		),
+		taskAnchor: digest.describe(
+			"Original task anchor this history belongs to.",
+		),
+		repairsExecuted: z
+			.number()
+			.int()
+			.min(0)
+			.max(10)
+			.describe(
+				"Number of repairs already executed for this criterion and task anchor, not the number proposed.",
+			),
 		current: strategy
-			.extend({ evidenceReference: text.optional() })
+			.extend({
+				evidenceReference: text
+					.optional()
+					.describe(
+						"Must match the reference on a current host_observation failure for this criterion to propose a repair.",
+					),
+			})
 			.strict()
-			.optional(),
+			.optional()
+			.describe(
+				"Current failure and proposed strategy, with the selected host evidence reference.",
+			),
 		previous: strategy
 			.extend({ outcome: z.enum(["progress", "no_progress", "unknown"]) })
 			.strict()
-			.optional(),
+			.optional()
+			.describe(
+				"Failure, strategy and outcome of the last executed repair, if any.",
+			),
 	})
 	.strict();
 export const correctInput = z
 	.object({
 		...auditFields,
-		history: z.array(recovery).max(16).default([]),
-		maxRepairs: z.number().int().min(0).max(10).default(2),
+		history: z
+			.array(recovery)
+			.max(16)
+			.default([])
+			.describe(
+				"Host-supplied repair history: one entry per criterion, bound to the original task anchor.",
+			),
+		maxRepairs: z
+			.number()
+			.int()
+			.min(0)
+			.max(10)
+			.default(2)
+			.describe(
+				"Per-criterion repair limit. Set 0 to propose escalation once a current host failure with a reference is eligible, before asking for history.",
+			),
 	})
 	.strict();
 
