@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="340" viewBox="0 0 1200 340" role="img" aria-labelledby="title desc">
+  <title id="title">Orchestrator MCP</title>
+  <desc id="desc">Contract-based agent coordination. The host retains control and execution. Four optional MCP tools: plan, delegate, audit and correct.</desc>
+  <rect width="1200" height="340" rx="20" fill="#111820"/>
+  <g font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
+    <text x="56" y="107" font-size="88" font-weight="700" letter-spacing="-3" fill="#f4f6f5">Orchestrator MCP<tspan fill="#8cd9c4">.</tspan></text>
+    <text x="60" y="168" font-size="46" fill="#c4cdd4">Contract-based agent coordination</text>
+    <circle cx="70" cy="218" r="8" fill="#8cd9c4"/>
+    <text x="94" y="232" font-size="39" font-weight="600" fill="#8cd9c4">Host retains control and execution</text>
+    <path d="M60 260H1140" stroke="#52636f" stroke-width="2"/>
+  </g>
+  <g font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="44" fill="#f4f6f5" text-anchor="middle">
+    <text x="175" y="313">plan</text>
+    <text x="465" y="313">delegate</text>
+    <text x="755" y="313">audit</text>
+    <text x="1035" y="313">correct</text>
+  </g>
+  <path d="M320 279V320 M610 279V320 M895 279V320" stroke="#52636f" stroke-width="2"/>
+</svg>

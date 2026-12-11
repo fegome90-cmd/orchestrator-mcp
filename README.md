@@ -1,143 +1,171 @@
-# Orchestrator MCP v0.2.0
+<p align="right"><strong>English</strong> · <a href="README.es.md">Español / referencia técnica</a></p>
 
-Servidor local con el SDK oficial de TypeScript v2 y transporte stdio. Prepara planes y contratos de trabajo; el agente que lo usa conserva las decisiones y la ejecución.
+<p align="center">
+  <img src="assets/readme/hero.svg" width="100%" alt="Orchestrator MCP: contract-based agent coordination. The host retains the original task contract, judgment and execution; plan, delegate, audit and correct are optional tools.">
+</p>
 
-## Inicio
+# Orchestrator MCP
 
-```sh
-npm ci
-npm test
-npm start
-```
+**A local, contract-based coordination toolkit for AI agents.** Validate task dependencies and declared conflicts, prepare bounded assignments, reconcile evidence, and propose targeted repairs without taking control away from the host agent.
 
-Requiere Node.js 22 o superior. Para configurar un cliente MCP local, indica la ruta absoluta de Node como ejecutable y la ruta absoluta de `dist/src/server.js` como argumento, después de compilar. La salida estándar se reserva para el protocolo MCP.
+[Glama listing](https://glama.ai/mcp/servers/fegome90-cmd/orchestrator-mcp) · [Quick start](#quick-start) · [Technical reference (ES)](README.es.md) · [MIT license](LICENSE)
 
-## Calidad y CI
+> **Experimental — v0.2.0.** The four tools are implemented; their impact on real multi-agent workflows has not yet been established.
 
-- `npm run lint`: comprueba lint sin modificar archivos.
-- `npm run format`: aplica formato a `src` y `tests`.
-- `npm run typecheck`: comprueba tipos sin emitir archivos.
-- `npm run check`: comprueba lint, formato, orden de imports y tipos.
+## Why Orchestrator MCP?
 
-Usamos Biome 2.6.10, con configuración adaptada del addon de Better-T-Stack 3.49.4. No se incorporaron el servidor web, los servicios ni los hooks de la plantilla.
+Agent coordination gets difficult when the original objective, task boundaries and acceptance criteria change across handoffs. Orchestrator MCP gives the host structured contracts and explicit evidence states so that it can make those decisions with more context, without imposing a mandatory pipeline.
 
-GitHub Actions ejecuta `npm ci`, `npm run check` y `npm test` en Node.js 22 para PRs y pushes a `main`. El job `check` es el contexto requerido en la protección de `main`; no lo renombres. La protección se gestiona en GitHub ([reglas de ramas protegidas](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)), no en el workflow. CI no instala hooks ni despliega.
-
-### Pre-commit opcional (Lefthook 2.2.2)
-
-Desde la raíz del worktree, ejecuta `npm ci` y, para probar sin instalar un hook, `node scripts/check-staged.mjs`. Biome comprueba lint, formato e imports de los `.ts` añadidos o modificados bajo `src/` y `tests/`. Usa los blobs del índice en una copia temporal privada y la configuración local de `biome.json`; no modifica archivos del worktree ni el índice, no hace stash ni descarga herramientas. No comprueba tipos ni sustituye a CI. Si falla, revisa las rutas indicadas y usa `npm run check` para ver el diagnóstico de Biome sobre tu copia de trabajo. Si hay staging parcial, recuerda que la copia de trabajo puede diferir del índice.
-
-Si quieres activar el hook, descarga el binario de tu plataforma de la [release de Lefthook v2.2.2](https://github.com/evilmartians/lefthook/releases/tag/v2.2.2) y `lefthook_checksums.txt` de la misma release. Antes de ejecutar el binario, verifica su SHA-256 contra la entrada exacta del archivo (por ejemplo, `shasum -a 256 lefthook_2.2.2_MacOS_arm64` en macOS ARM64). Coloca el binario verificado como `lefthook` (o `lefthook.exe`) en un directorio de tu `PATH`. No hay dependencia npm de Lefthook ni `postinstall`. `min_version` solo fija el mínimo; el lanzador del hook exige exactamente `2.2.2`.
-
-**La instalación es compartida por defecto entre el clon y sus linked worktrees.** Acuerda el cambio con quienes los usan: también necesitarán Node, el lanzador de esta rama, y Biome instalado en cada worktree donde se comprueben cambios TS. Si otro worktree aún no tiene el lanzador, o ya usas hooks, `core.hooksPath`, una configuración local de Lefthook o las variables `LEFTHOOK_BIN` / `LEFTHOOK_CONFIG`, conserva ese setup y ejecuta el script manualmente. No uses `--force` ni `--reset-hooks-path`.
-
-Solo con un clon sin esa configuración previa y de acuerdo con los demás usuarios, ejecuta desde la raíz del worktree:
-
-```sh
-(
-  set -eu
-  test -f lefthook.yml && test -f scripts/check-staged.mjs || exit 1
-  test "$(lefthook version)" = 2.2.2
-  test -z "${LEFTHOOK_BIN:-}${LEFTHOOK_CONFIG:-}"
-  if git config --get core.hooksPath >/dev/null; then
-    echo 'Se conserva core.hooksPath; no se instalará Lefthook.' >&2
-    exit 1
-  fi
-  hook=$(git rev-parse --git-path hooks/pre-commit)
-  checksum=$(git rev-parse --git-path info/lefthook.checksum)
-  for path in "$hook" "$hook.old" "$checksum" .github/hooks/lefthook.json; do
-    if [ -e "$path" ] || [ -L "$path" ]; then
-      echo 'Ya hay archivos de hooks; no se instalará Lefthook.' >&2
-      exit 1
-    fi
-  done
-  for name in lefthook .lefthook .config/lefthook \
-      lefthook-local .lefthook-local .config/lefthook-local; do
-    for ext in yml yaml json jsonc toml; do
-      path=$name.$ext
-      if [ "$path" != lefthook.yml ] && { [ -e "$path" ] || [ -L "$path" ]; }; then
-        echo 'Ya hay otra configuración de Lefthook; no se instalará.' >&2
-        exit 1
-      fi
-    done
-  done
-  lefthook validate
-  lefthook install pre-commit
-)
-```
-
-## Colaboración con PRs y worktrees
-
-Asigna a cada agente una tarea, una rama y un worktree propios. Antes de ejecutar tareas en paralelo, acuerda qué archivos puede cambiar cada agente. Crea cada worktree desde la última base publicada, sin cambiar de rama en el clon principal:
-
-```sh
-git fetch origin main
-git worktree add -b agent/tarea-123 ../orchestrator-mcp-tarea-123 origin/main
-cd ../orchestrator-mcp-tarea-123
-npm ci
-npm run check
-npm test
-```
-
-Después de revisar y guardar los cambios, sube esa rama y abre un PR contra `main`. Si no tienes permiso de escritura, usa un fork. Usa la plantilla de PR para indicar alcance, riesgos y pruebas ejecutadas; no incluyas credenciales, datos privados, transcripciones de agentes ni notas locales. Tras fusionar el PR, desde el clon principal retira el worktree con `git worktree remove ../orchestrator-mcp-tarea-123`.
-
-Dependabot propone actualizaciones semanales de npm y GitHub Actions. Agrupa las actualizaciones minor y patch por ecosistema; las major quedan fuera de esos grupos. Estos PRs siguen las mismas reglas de revisión y del job `check`, sin auto-merge configurado por el repositorio.
-
-## Herramientas MCP v0.2
-
-El agente conserva el juicio; T3 Code u otro host conserva la ejecución y comunicación. Las cuatro herramientas son opcionales y no inician trabajadores.
-
-| Herramienta | Función |
+| Tool | What it returns |
 | --- | --- |
-| `plan` | Valida el grafo, devuelve ondas, conflictos declarados y anclas de tarea. |
-| `delegate` | Devuelve un encargo con objetivo, restricciones, alcance y criterios originales. Distingue asignación y borrador. |
-| `audit` | Compara informes por criterio, ancla y revisión suministrada. Conserva contradicciones y procedencia. |
-| `correct` | Reevalúa los mismos informes y propone reparación puntual, comprobación de evidencia o replanteamiento según historial suministrado. |
+| `plan` | Dependency waves, declared scope conflicts and task anchors. |
+| `delegate` | A bounded assignment preserving the task goal, constraints and acceptance criteria. |
+| `audit` | Evidence reconciliation by task anchor, criterion and artifact revision; missing, stale and contradictory reports stay visible. |
+| `correct` | A repair, evidence-check or replanning proposal based on the same reports and host-supplied history. |
 
-### Contrato de trabajo
+## Example: detect a declared conflict
 
-`plan` recibe `{workId, objective, tasks}`. Cada tarea incluye `id`, `goal`, `acceptance: [{id, check}]` y opcionalmente `dependsOn`, `constraints` y `scope`. El alcance omitido es desconocido; un alcance declarado tiene `{kind:"declared",namespace,read,write}` (ambas listas son obligatorias; usa rutas lógicas relativas y [] si no hay accesos de ese tipo). Los conflictos se examinan entre tareas sin orden transitivo; las ondas sólo indican precedencia. `parallelSafety` distingue conflicto, revisión necesaria y separación declarada. Lee primero isError del protocolo. Un conflicto confirmado devuelve isError: true con diagnóstico JSON; needs_review no permite tratar las tareas como independientes. Solo declared_disjoint supera la comprobación de declaraciones y no autoriza ejecución. Se muestran hasta 32 pares, con conflictos confirmados primero, y issueCount conserva el total. No comprueba alias físicos, aislamiento de procesos ni seguridad de merge.
+Two unordered tasks declare writes to `src` and `src/api.ts`. The server flags the overlap: `parallelSafety: "conflict"` and MCP `isError: true`. The [core tests](tests/core.test.ts) cover this rule.
 
-El host conserva el plan original, `contractRevision` y cada `taskAnchors[].anchor`. Las otras herramientas reciben `contract: {workId, objective, contractRevision, task}` y, si está disponible, `expectedTaskAnchor` obtenido del contrato original. Una diferencia rechaza la llamada. Sin referencia fiable no hay garantía de correspondencia. Un hash coincidente no concede permisos.
-
-`delegate` acepta `worker` opcional; mantiene `doneMarker` y `reportFields`. No selecciona modelos ni despacha.
-
-### Evidencia y reparación
-
-En `audit`, entrega `expectedRevisions: [{criterionId, artifactRevision}]` para las revisiones pertinentes de los criterios. Los `reports` incluyen `criterionId`, `taskAnchor`, `sourceId`, `sourceKind` (worker_report o host_observation), `status` (pass, fail o unknown), y opcionalmente `reference` y `artifactRevision`. El informe se vincula a una tarea concreta, incluso cuando distintas tareas reutilizan el mismo ID de criterio. La salida distingue missing, stale, conflict, reported_fail, reported_pass y unknown. Una referencia o revisión declarada no prueba existencia, ejecución ni veracidad. Una comprobación inconclusa del host que siga siendo pertinente impide dar por resuelto el criterio con un pass reportado; una observación obsoleta no lo bloquea. La aceptación final corresponde al host.
-
-`correct` recibe los mismos datos que `audit` más `history` y `maxRepairs` (2 por criterio de forma predeterminada). No recibe hallazgos libres: calcula las acciones a partir del contrato y los informes originales. Para proponer una reparación exige ancla coincidente, fallo actual con observación declarada del host e historial explícito. El host vincula el fallo de `current.failureKey` a `current.evidenceReference`, que debe coincidir con la referencia de una observación de fallo del host aplicable a la tarea, criterio y revisión. Si hay un fallo vigente observado por el host y el presupuesto está agotado (`maxRepairs: 0` o `repairsExecuted` ya alcanzó el límite en un historial aplicable), `correct` devuelve `replan_or_escalate` con motivo `repair_budget_exhausted`, incluso si falta la referencia o no coincide. Si queda presupuesto pero la selección falta o no coincide, propone recopilar o verificar evidencia en vez de reparar por orden de los informes. Para un primer intento, añade este campo al cuerpo de la llamada:
+<details>
+<summary>Copy the example arguments for <code>plan</code></summary>
 
 ```json
 {
-  "history": [
+  "workId": "example",
+  "objective": "Update the API",
+  "tasks": [
     {
-      "criterionId": "c1",
-      "taskAnchor": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "repairsExecuted": 0,
-      "current": {
-        "failureKey": "regression",
-        "strategyKey": "fix-1",
-        "evidenceReference": "test.log"
-      }
+      "id": "a",
+      "goal": "Refactor source",
+      "scope": { "kind": "declared", "namespace": "repo", "read": [], "write": ["src"] },
+      "acceptance": [{ "id": "c1", "check": "Regression tests pass" }]
+    },
+    {
+      "id": "b",
+      "goal": "Update API",
+      "scope": { "kind": "declared", "namespace": "repo", "read": [], "write": ["src/api.ts"] },
+      "acceptance": [{ "id": "c1", "check": "Regression tests pass" }]
     }
   ]
 }
 ```
 
-En la llamada real, sustituye el valor de `taskAnchor` del ejemplo por el ancla original que devolvió `plan` y usa una `evidenceReference` que corresponda al informe vigente del host.
+</details>
 
-Tras ejecutar una reparación, el host aumenta `repairsExecuted` y proporciona `previous: {failureKey, strategyKey, outcome}` (progress, no_progress o unknown), además del fallo, estrategia y referencia actuales. El host conserva la responsabilidad de asociar semánticamente el fallo con la referencia. Un fallo repetido sin progreso y con la misma estrategia requiere replanteamiento, aunque cambie la revisión del artefacto. Una estrategia diferente es sólo una declaración que el host debe comprobar. El presupuesto agotado impide proponer otra reparación. `recheckCriterionIds` identifica los criterios a volver a comprobar; el host amplía la comprobación si se afectan dependencias.
+This illustrates declared conflict detection, not a benchmark or proof of physical isolation.
 
-No hay base de datos, archivos de trabajo, llamadas a LLM, red, scheduler ni workers. El servidor no tiene acceso a los resultados reales: los informes, claves de estrategia y contador del host no están autenticados. La función es idempotente y el host aplica el presupuesto. No hay aprobación ni reparación automática.
+### Example: preserve a handoff
 
-### Migración desde v0.1
+Add `"dependsOn": ["a"]` to task `b` in the example above. A new `plan` call should return waves `[["a"], ["b"]]` and `parallelSafety: "declared_disjoint"`. The overlapping writes are now ordered; this is not a guarantee of isolation.
 
-Los esquemas de entrada cambiaron. Sustituye el alcance antiguo por alcance tipado, conserva el contrato original y las anclas de `plan`, y comparte ese fragmento con `delegate`, `audit` y `correct`. En vez de `findings/attempt/maxAttempts`, `correct` recibe informes originales y el historial por criterio. No se mantiene una segunda API interna. Las skills y clientes que consumían v0.1 deben adaptarse antes de registrar v0.2 de forma permanente. La evaluación de utilidad y de consumo en coordinación real se realizará sobre el MCP completo.
+<details>
+<summary>See how the host passes the original contract to delegate and audit</summary>
 
-## Licencia y referencias
+Illustrative host code, not a standalone SDK client. `planArgs` is the parsed JSON from the first example. Implement `invoke(name, args)` with your MCP client: reject tool results with `isError: true` and decode the JSON text response.
 
-[MIT](LICENSE). La configuración de Biome adaptada de Better-T-Stack conserva su [aviso de licencia](THIRD_PARTY_NOTICES.md).
+```js
+const ordered = {
+  ...planArgs,
+  tasks: planArgs.tasks.map(task =>
+    task.id === "b" ? { ...task, dependsOn: ["a"] } : task
+  )
+};
+const plan = await invoke("plan", ordered);
+if (plan.parallelSafety !== "declared_disjoint") {
+  throw new Error("Review the plan before dispatch");
+}
+const task = ordered.tasks.find(task => task.id === "a");
+const binding = {
+  contract: {
+    workId: ordered.workId,
+    objective: ordered.objective,
+    contractRevision: plan.contractRevision,
+    task
+  },
+  expectedTaskAnchor: plan.taskAnchors.find(a => a.taskId === task.id).anchor
+};
+const assignment = await invoke("delegate", { ...binding, worker: "worker-a" });
 
-- [SDK TypeScript de MCP](https://github.com/modelcontextprotocol/typescript-sdk)
-- [Documentación de MCP TypeScript v2](https://ts.sdk.modelcontextprotocol.io/v2/)
+// Synthetic report for illustration only. In real use, dispatch through the host,
+// run the acceptance check, and supply the actual result, reference and revision.
+const review = await invoke("audit", {
+  ...binding,
+  expectedRevisions: [{ criterionId: "c1", artifactRevision: "example-rev" }],
+  reports: [{
+    criterionId: "c1",
+    taskAnchor: binding.expectedTaskAnchor,
+    sourceId: "host",
+    sourceKind: "host_observation",
+    status: "pass",
+    reference: "example-test.log",
+    artifactRevision: "example-rev"
+  }]
+});
+```
+
+Expected fields for these illustrative inputs: `assignment.assignmentStatus` is `"assigned"` and `review.status` is `"reported_pass"`. Neither field proves that work was dispatched, executed or independently verified. The host must inspect real evidence before accepting the task.
+
+</details>
+
+## Quick start
+
+Requires Node.js 22+ and npm. Clone and build locally:
+
+```sh
+git clone https://github.com/fegome90-cmd/orchestrator-mcp.git
+cd orchestrator-mcp
+npm ci
+npm run build
+```
+
+Register the server in a local MCP client that supports `stdio`. Adapt this configuration to your client's format and replace both placeholder paths with absolute paths:
+
+```json
+{
+  "mcpServers": {
+    "orchestrator": {
+      "command": "/absolute/path/to/node",
+      "args": ["/absolute/path/to/orchestrator-mcp/dist/src/server.js"]
+    }
+  }
+}
+```
+
+For a direct stdio launch, run `npm start` after building. Standard output is reserved for MCP protocol messages; this is not a web server or an interactive CLI.
+
+## How it works
+
+1. **Plan:** call `plan` when useful. Check MCP `isError` first, then `parallelSafety`. Retain the original `workId`, `objective`, tasks, `contractRevision` and each `taskAnchors[].anchor` in the host.
+2. **Delegate:** pass the original task as `contract: {workId, objective, contractRevision, task}` and its retained anchor as `expectedTaskAnchor`. The host selects workers and dispatches or executes the work.
+3. **Audit:** reuse the same contract and anchor; supply reports and the relevant `expectedRevisions`. A reported pass requires a matching revision and a reference; the host still verifies the evidence.
+4. **Correct:** reuse the same contract, anchor and reports. A repair proposal requires a current host-observed failure with a matching evidence reference and applicable repair history; the host enforces the repair budget and decides whether to act, recheck, replan or stop.
+
+| `parallelSafety` | Host interpretation |
+| --- | --- |
+| `conflict` | Confirmed declared conflict; MCP `isError: true`. Review or revise the plan. |
+| `needs_review` | Unresolved scope or namespace overlap; `valid: true` does not authorize parallel work. |
+| `declared_disjoint` | No declared conflict among unordered tasks. Check actual isolation and merge safety before dispatch. |
+
+The tools are optional, not an enforced sequence. A matching SHA-256 task anchor binds supplied contract content; it is not an authorization token. Do not regenerate the expected anchor from a modified handoff. Without the original anchor, `audit` requires review and `correct` does not propose actions. Read the [technical reference](README.es.md#herramientas-mcp-v02) for full input contracts, evidence semantics, repair budgets and migration from v0.1.
+
+## Boundaries
+
+- No built-in LLM calls, model selection, scheduling, worker dispatch, network access, database or task persistence.
+- Declared scope separation does not prove runtime isolation or merge safety.
+- Reports and artifact revisions are supplied by the host; the server does not independently inspect the evidence. A reported pass is not verification.
+- The host retains final acceptance, execution and repair-budget enforcement. The tools do not approve or apply changes automatically.
+
+## Development
+
+```sh
+npm ci
+npm run check
+npm test
+```
+
+CI runs the checks and tests on Node.js 22. See the [Spanish technical reference](README.es.md) for development conventions, optional pre-commit setup and PR/worktree guidance.
+
+## License
+
+[MIT](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk)
