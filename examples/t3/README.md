@@ -37,3 +37,14 @@ La raíz es un arreglo de instancias. Este ejemplo también usa datos ficticios;
 - `partial: true` indica que el inventario es parcial. `blockedLabel` y `directorBlockedLabel` permiten explicar por qué una instancia no se puede seleccionar. El archivo admite hasta 1 MB y 64 instancias.
 
 Un catálogo nuevo limpia las selecciones anteriores. Si el archivo es inválido, la ficha conserva el catálogo activo y muestra el motivo del rechazo.
+
+## Prueba de regresión en navegador
+
+Desde la raíz del repositorio, genera una copia de prueba con datos ficticios:
+
+```sh
+test_dir=$(mktemp -d)
+node tests/r1-picker.browser.mjs > "$test_dir/r1-picker-regression.html"
+```
+
+Abre el archivo generado. Debe mostrar `PASS` al final de la página: comprueba que reelegir el mismo modelo conserva el esfuerzo y el mensaje, y que cambiar de modelo reinicia el esfuerzo y oculta el mensaje anterior. La prueba usa un navegador real; `npm test` no la ejecuta.

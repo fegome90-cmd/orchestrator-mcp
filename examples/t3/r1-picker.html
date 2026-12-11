@@ -213,11 +213,14 @@ function drawModels(id,fromEnd=false){
     }
     button.addEventListener('click',()=>{
       if(provider(id)?.id!==p.id)return;
-      el(id+'-model').value=m.id;
-      el(id+'-summary').textContent=m.label;
+      const selection=el(id+'-model');
+      if(selection.value!==m.id){
+        selection.value=m.id;
+        el(id+'-summary').textContent=m.label;
+        invalidate();
+        efforts(id);
+      }
       el(id+'-browser').open=false;
-      invalidate();
-      efforts(id);
       el(id+'-summary').focus();
     });
     list.append(button);
