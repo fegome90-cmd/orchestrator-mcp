@@ -6,7 +6,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 
 test("v0.2: four tools share identity and reconcile evidence over real stdio", {
 	timeout: 20000,
-}, async () => {
+}, async (context) => {
 	const client = new Client({ name: "v02-smoke", version: "0.2.0" });
 	const transport = new StdioClientTransport({
 		command: process.execPath,
@@ -14,9 +14,66 @@ test("v0.2: four tools share identity and reconcile evidence over real stdio", {
 	});
 	await client.connect(transport);
 	try {
-		assert.deepEqual(
-			(await client.listTools()).tools.map((t) => t.name).sort(),
-			["audit", "correct", "delegate", "plan"],
+		await context.test(
+			"tools/list exposes agent guidance on nested, optional and defaulted inputs",
+			async () => {
+				const { tools } = await client.listTools();
+				const toolsByName = new Map(tools.map((tool) => [tool.name, tool]));
+				assert.deepEqual(tools.map((tool) => tool.name).sort(), [
+					"audit",
+					"correct",
+					"delegate",
+					"plan",
+				]);
+				const checks = [
+					["plan", ["tasks", "items", "properties", "scope"], /isolation/i],
+					["delegate", ["worker"], /label/i],
+					[
+						"delegate",
+						["contract", "properties", "contractRevision"],
+						/64.*hex/i,
+					],
+					["audit", ["expectedTaskAnchor"], /needs_review/],
+					[
+						"audit",
+						["reports", "items", "properties", "artifactRevision"],
+						/opaque/i,
+					],
+					[
+						"audit",
+						["reports", "items", "properties", "reference"],
+						/reported_pass/,
+					],
+					["audit", ["expectedRevisions"], /per criterion/i],
+					["correct", ["expectedTaskAnchor"], /no actions/i],
+					["correct", ["maxRepairs"], /0.*host.*before.*history/i],
+					[
+						"correct",
+						[
+							"history",
+							"items",
+							"properties",
+							"current",
+							"properties",
+							"evidenceReference",
+						],
+						/match.*reference/i,
+					],
+				] as const;
+				for (const [toolName, path, expected] of checks) {
+					let value: unknown =
+						toolsByName.get(toolName)?.inputSchema.properties;
+					for (const key of [...path, "description"]) {
+						value =
+							value !== null && typeof value === "object"
+								? Object.getOwnPropertyDescriptor(value, key)?.value
+								: undefined;
+					}
+					const label = `${toolName}.${path.join(".")}`;
+					assert.ok(typeof value === "string", `Missing description: ${label}`);
+					assert.match(value, expected, label);
+				}
+			},
 		);
 		const call = async (name: string, args: Record<string, unknown>) => {
 			const r = await client.callTool({ name, arguments: args });
