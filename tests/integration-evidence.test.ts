@@ -103,6 +103,15 @@ test("integration evidence is bound to the candidate, not to passing lanes", {
 			"reported_fail",
 		);
 		assert.equal((await audit(repaired, [failed])).status, "needs_review");
+		const passed = hostReport(candidate, "pass");
+		assert.equal((await audit(candidate, [passed])).status, "reported_pass");
+		const stalePass = await audit(repaired, [passed]);
+		assert.equal(stalePass.status, "needs_review");
+		assert.equal(stalePass.assessments[0].evidence.length, 1);
+		assert.equal(
+			stalePass.assessments[0].evidence[0].applicability,
+			"artifact_revision_mismatch",
+		);
 		assert.equal(
 			(await audit(repaired, [failed, hostReport(repaired, "unknown")])).status,
 			"needs_review",
