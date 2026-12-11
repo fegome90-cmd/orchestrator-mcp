@@ -1,32 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="340" viewBox="0 0 1200 340" role="img" aria-labelledby="title desc">
   <title id="title">Orchestrator MCP</title>
-  <desc id="desc">A contract-based toolkit for agent coordination. The host retains the task contract, execution and decisions, while four optional tools plan, delegate, audit and correct.</desc>
+  <desc id="desc">Contract-based agent coordination. The host retains control and execution. Four optional MCP tools: plan, delegate, audit and correct.</desc>
   <rect width="1200" height="340" rx="20" fill="#111820"/>
   <g font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
-    <text x="56" y="62" font-size="19" font-weight="600" letter-spacing="2" fill="#8cd9c4">MODEL CONTEXT PROTOCOL</text>
-    <text x="56" y="137" font-size="62" font-weight="700" letter-spacing="-2.3" fill="#f4f6f5">Orchestrator</text>
-    <text x="56" y="203" font-size="62" font-weight="700" letter-spacing="-2.3" fill="#f4f6f5">MCP<tspan fill="#8cd9c4">.</tspan></text>
-    <text x="59" y="246" font-size="25" fill="#c4cdd4">Coordinate agents with contracts.</text>
-    <text x="59" y="278" font-size="25" fill="#c4cdd4">Keep judgment and execution in the host.</text>
-    <text x="59" y="313" font-size="17" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" fill="#95a5b2">TYPESCRIPT · STDIO · MIT</text>
+    <text x="56" y="107" font-size="88" font-weight="700" letter-spacing="-3" fill="#f4f6f5">Orchestrator MCP<tspan fill="#8cd9c4">.</tspan></text>
+    <text x="60" y="168" font-size="46" fill="#c4cdd4">Contract-based agent coordination</text>
+    <circle cx="70" cy="218" r="8" fill="#8cd9c4"/>
+    <text x="94" y="232" font-size="39" font-weight="600" fill="#8cd9c4">Host retains control and execution</text>
+    <path d="M60 260H1140" stroke="#52636f" stroke-width="2"/>
   </g>
-  <g transform="translate(700 42)" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
-    <rect x="0" y="0" width="444" height="256" rx="12" fill="#19232d" stroke="#52636f" stroke-width="1.5"/>
-    <text x="20" y="31" fill="#c4cdd4" font-size="19" font-weight="600" letter-spacing="1.4">HOST / MCP</text>
-    <rect x="20" y="45" width="404" height="56" rx="6" fill="#263840" stroke="#8cd9c4" stroke-width="1.5"/>
-    <circle cx="42" cy="73" r="5" fill="#8cd9c4"/>
-    <text x="57" y="79" fill="#f4f6f5" font-size="22" font-weight="600">Host-retained task contract</text>
-    <path d="M222 101V121 M65 121H379 M65 121V142 M169 121V142 M275 121V142 M379 121V142" stroke="#8cd9c4" stroke-width="1.7" fill="none"/>
-    <g font-size="20" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" text-anchor="middle" fill="#f4f6f5">
-      <rect x="20" y="142" width="90" height="52" rx="6" fill="#111820" stroke="#52636f"/>
-      <rect x="116" y="142" width="106" height="52" rx="6" fill="#111820" stroke="#52636f"/>
-      <rect x="230" y="142" width="90" height="52" rx="6" fill="#111820" stroke="#52636f"/>
-      <rect x="328" y="142" width="96" height="52" rx="6" fill="#111820" stroke="#52636f"/>
-      <text x="65" y="175">plan</text>
-      <text x="169" y="175">delegate</text>
-      <text x="275" y="175">audit</text>
-      <text x="376" y="175">correct</text>
-    </g>
-    <text x="222" y="226" text-anchor="middle" font-size="20" fill="#a5b4bf">MCP tools · no worker execution</text>
+  <g font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="44" fill="#f4f6f5" text-anchor="middle">
+    <text x="175" y="313">plan</text>
+    <text x="465" y="313">delegate</text>
+    <text x="755" y="313">audit</text>
+    <text x="1035" y="313">correct</text>
   </g>
+  <path d="M320 279V320 M610 279V320 M895 279V320" stroke="#52636f" stroke-width="2"/>
 </svg>
