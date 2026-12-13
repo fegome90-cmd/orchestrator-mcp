@@ -87,9 +87,11 @@ textarea{min-height:122px;resize:vertical}
 </template>
 <div id="roles"></div>
 <div class="actions"><button id="prepare" type="submit" disabled>Preparar selección</button><small>Los workers pueden quedar pendientes. Esto no cambia permisos ni inicia la prueba.</small></div>
+<button type="button" id="cancel" hidden>Cancelar</button>
 <div id="result" hidden>
   <label>Mensaje para este hilo<textarea id="out" readonly rows="7"></textarea></label>
-  <div class="actions"><button id="copy" class="secondary" type="button">Copiar selección</button><small>Pégala y envíala en el chat; la ficha no la envía.</small></div>
+  <button type="button" id="confirm" hidden>Confirmar y enviar al agente</button>
+  <div class="actions" id="manual"><button id="copy" class="secondary" type="button">Copiar selección</button><small>Pégala y envíala en el chat; la ficha no la envía.</small></div>
 </div>
 <small id="status" role="status" aria-live="polite" hidden></small>
 <p><small>Busca por nombre o ID. El catálogo es una instantánea y no confirma cuota. La prueba sigue siendo de solo lectura.</small></p>
@@ -282,7 +284,20 @@ function status(message){
   el('status').textContent=message;
   el('status').hidden=!message;
 }
+let prepared=null;
+function waitForSelection(){
+  el('manual').hidden=true;
+  el('confirm').hidden=false;
+  el('cancel').hidden=false;
+  return new Promise(resolve=>{
+    el('confirm').onclick=()=>{
+      if(prepared&&!el('result').hidden)resolve({status:'confirmed',selection:prepared});
+    };
+    el('cancel').onclick=()=>resolve({status:'cancelled'});
+  });
+}
 function invalidate(){
+  prepared=null;
   el('result').hidden=true;
   status('');
 }
@@ -372,6 +387,7 @@ el('form').addEventListener('submit',event=>{
     selection[key]={providerInstanceId:p.id,model:m.id,runtimeMode:perm,
       options:m.effort?[{id:m.effort.id,value:e}]:[]};
   }
+  prepared=selection;
   el('out').value=[
     'Mis elecciones para la prueba de solo lectura de Orchestrator R1:',
     JSON.stringify(selection,null,2),

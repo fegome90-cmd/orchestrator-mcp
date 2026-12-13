@@ -54,7 +54,7 @@ async function testViewport(browser, width) {
 	}
 }
 
-const browser = await chromium.launch({ headless: true, timeout });
+const browser = await chromium.launch({ headless: true, timeout, channel: process.env.PICKER_TEST_CHANNEL || undefined });
 console.log(`Chromium ${browser.version()}`);
 try {
 	for (const width of widths) {

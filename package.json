@@ -14,7 +14,7 @@
     "check": "biome check --error-on-warnings src tests && npm run typecheck",
     "start": "node dist/src/server.js",
     "test": "npm run build && node --test dist/tests/*.test.js tests/pre-commit.test.mjs",
-    "test:browser": "node tests/run-r1-picker.browser.mjs"
+    "test:browser": "node tests/run-r1-picker.browser.mjs && node tests/r1-return.browser.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.5.0",

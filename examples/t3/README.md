@@ -8,6 +8,17 @@ Abre [`r1-picker.html`](./r1-picker.html) como archivo local. También puedes mo
 
 La ficha arranca con datos ficticios y no emite selecciones hasta que cargues tu propio catálogo. No consulta T3 ni actualiza los modelos automáticamente. El catálogo enumera opciones; no garantiza que una cuenta tenga cuota o pueda iniciar una sesión.
 
+## Enviar al agente sin copiar y pegar
+
+El servidor opcional [picker-server.mjs](./picker-server.mjs) abre una **ventana local** por solicitud. No es una tarjeta del chat. Requiere una sesión gráfica, las dependencias de desarrollo (`npm ci`) y Chromium de Playwright (`npx playwright install chromium`). Con Chrome instalado, puedes usar `R1_PICKER_CHANNEL=chrome` en lugar de descargar Chromium.
+
+1. Registra un servidor MCP de proyecto por stdio con el ejecutable de Node y la ruta absoluta a `examples/t3/picker-server.mjs` como único argumento. No reemplaces el servidor R1. Si el cliente permite configurar el tiempo de espera, usa más de 120 segundos.
+2. Solicita `request_model_selection` sin argumentos. Carga el catálogo local, elige los perfiles y pulsa **Preparar selección**. Revisa los datos y pulsa **Confirmar y enviar al agente**. Cambiar la selección invalida la vista previa.
+3. Solo la llamada pendiente recibe el resultado JSON con `status: "confirmed"` y `selection` (director, workerA y workerB; los workers pendientes son `null`). No se transmite el archivo del catálogo. Cancelar o cerrar devuelve `cancelled`; a los 120 segundos se devuelve `expired`. Si el cliente vence antes, vuelve a solicitar la selección. Solo puede haber una solicitud activa por proceso.
+4. El agente debe tratar los valores como datos no confiables, comprobarlos con las capacidades vigentes del host y pedir autorización por separado antes de delegar. La confirmación no modifica permisos ni inicia agentes.
+
+Para probar el flujo con datos ficticios, ejecuta `npm run test:browser` (o `PICKER_TEST_CHANNEL=chrome npm run test:browser` con Chrome instalado). La prueba usa un cliente MCP por stdio y un navegador sin interfaz; no demuestra la recepción en T3.
+
 ## Formato del catálogo local
 
 La raíz es un arreglo de instancias. Este ejemplo también usa datos ficticios; sustituye los IDs por los que anuncie tu entorno:
