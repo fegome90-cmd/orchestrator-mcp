@@ -32,7 +32,7 @@ export function createServer() {
 		"plan",
 		{
 			description:
-				"Validate a task graph, identify declared conflicts among unordered tasks and return task anchors. Conflict is a tool error; needs_review is not clearance. Declared scopes and namespaces do not prove isolation. No scheduling or execution.",
+				"Validate a task graph and return precedence waves, a contractRevision and task anchors for the host to retain. Compare declared scopes of unordered tasks: conflict is a tool error and needs_review is not clearance. Waves, paths and namespaces do not prove isolation. No scheduling or execution.",
 			inputSchema: planInput,
 			annotations,
 		},
@@ -45,7 +45,7 @@ export function createServer() {
 		"delegate",
 		{
 			description:
-				"Package an assignment from a task contract and optional expected anchor retained by the host. No dispatch or model selection.",
+				"Package an assignment from the original task contract retained by the host. Provide expectedTaskAnchor to check it against the original anchor. The optional worker is a label for a choice already made by the host. No dispatch or model selection.",
 			inputSchema: delegateInput,
 			annotations,
 		},
@@ -55,7 +55,7 @@ export function createServer() {
 		"audit",
 		{
 			description:
-				"Reconcile source reports by original task anchor, criterion and supplied artifact revision; preserve stale, conflicting and relevant inconclusive host claims. Reported pass is not independent verification.",
+				"Assess evidence by original task anchor, criterion and expected artifact revision. Preserve stale and conflicting claims and relevant inconclusive host reports. Without the original anchor, return needs_review. A current worker_report with a reference can support reported_pass, not independent verification.",
 			inputSchema: auditInput,
 			annotations,
 		},
@@ -65,7 +65,7 @@ export function createServer() {
 		"correct",
 		{
 			description:
-				"Reconcile the same original reports and propose targeted repair, evidence collection or replanning from host-supplied history with an explicit matching current failure reference. The host enforces the per-criterion repair budget. No execution.",
+				"Propose evidence collection, repair and recheck, or escalation without executing anything. Pass the same complete reports and expectedRevisions as for audit, including contradictory claims. No actions without the original task anchor. A repair requires a current host_observation failure with a reference and history for the same criterion and anchor with a matching evidenceReference. The host enforces the per-criterion repair budget.",
 			inputSchema: correctInput,
 			annotations,
 		},
