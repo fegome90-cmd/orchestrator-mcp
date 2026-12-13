@@ -1,0 +1,70 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
+
+const widths = [320, 390, 728];
+const caseIds = ["a:different", "a:same", "d:different", "d:same"];
+const reportPrefix = "R1 picker regression: ";
+const timeout = 10_000;
+
+const [fixture, ...extra] = process.argv.slice(2);
+if (extra.length) throw new Error("Usage: node tests/run-r1-picker.browser.mjs [generated-fixture.html]");
+const html = fixture
+	? readFileSync(fixture, "utf8")
+	: execFileSync(process.execPath, [fileURLToPath(new URL("./r1-picker.browser.mjs", import.meta.url))], {
+		encoding: "utf8",
+		timeout,
+	});
+
+function checkReport(text) {
+	const separator = text.indexOf("\n");
+	if (separator < 0) throw new Error("Incomplete fixture report");
+	const result = JSON.parse(text.slice(separator + 1));
+	if (text.slice(0, separator) !== `${reportPrefix}${result?.status}`) {
+		throw new Error("Inconsistent fixture status");
+	}
+	if (!Array.isArray(result.cases)) {
+		throw new Error(`${result.status}: ${result.message ?? "missing cases"}`);
+	}
+	const ids = result.cases.map((item) => `${item?.role}:${item?.selection}`).sort();
+	const failures = result.cases.filter((item) => item?.ok !== true);
+	const passed = result.cases.length - failures.length;
+	if (result.status !== "PASS" || ids.length !== caseIds.length || ids.some((id, i) => id !== caseIds[i]) || failures.length) {
+		const failedIds = failures.map((item) => `${item?.role}:${item?.selection}`).join(", ");
+		throw new Error(`${result.status}, ${passed}/${caseIds.length} passed; cases: ${ids.join(", ")}; failed: ${failedIds || "none"}`);
+	}
+	return passed;
+}
+
+async function testViewport(browser, width) {
+	const page = await browser.newPage({
+		viewport: { width, height: 900 },
+		offline: true,
+		serviceWorkers: "block",
+	});
+	try {
+		await page.setContent(html, { waitUntil: "domcontentloaded", timeout });
+		const report = page.locator("body > pre").filter({ hasText: /^R1 picker regression: / });
+		const text = await report.textContent({ timeout });
+		const passed = checkReport(text ?? "");
+		console.log(`${width}px: PASS ${passed}/${caseIds.length}`);
+	} finally {
+		await page.close();
+	}
+}
+
+const browser = await chromium.launch({ headless: true, timeout });
+console.log(`Chromium ${browser.version()}`);
+try {
+	for (const width of widths) {
+		try {
+			await testViewport(browser, width);
+		} catch (error) {
+			console.error(`${width}px: ${error instanceof Error ? error.message : error}`);
+			process.exitCode = 1;
+		}
+	}
+} finally {
+	await browser.close();
+}
