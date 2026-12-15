@@ -7,7 +7,7 @@ const id = z
 	.regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/);
 const text = z.string().trim().min(1).max(2000);
 const list = z.array(text).max(16);
-const digest = z.string().regex(/^[a-f0-9]{64}$/);
+export const digest = z.string().regex(/^[a-f0-9]{64}$/);
 export const criterion = z.object({ id, check: text }).strict();
 const scope = z.discriminatedUnion("kind", [
 	z.object({ kind: z.literal("unknown") }).strict(),
@@ -280,6 +280,12 @@ function taskAnchor(f: Fragment) {
 		task: normalizeTask(f.task),
 	});
 }
+export class TaskAnchorMismatchError extends Error {
+	constructor() {
+		super("Task contract does not match supplied anchor");
+		this.name = "TaskAnchorMismatchError";
+	}
+}
 function bind(input: Binding) {
 	const f = input.contract;
 	const anchor = taskAnchor(f);
@@ -287,7 +293,7 @@ function bind(input: Binding) {
 		input.expectedTaskAnchor !== undefined &&
 		anchor !== input.expectedTaskAnchor
 	)
-		throw new Error("Task contract does not match supplied anchor");
+		throw new TaskAnchorMismatchError();
 	return {
 		workId: f.workId,
 		taskId: f.task.id,
