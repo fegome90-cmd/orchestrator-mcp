@@ -10,49 +10,68 @@ import {
 	auditInput,
 	delegate,
 	delegateInput,
+	digest,
 	fragment,
 	plan,
 	planInput,
+	TaskAnchorMismatchError,
 } from "./core.js";
+
+const MAX_TEXT = 2000;
+const MAX_LIST = 32;
+const MAX_FINDINGS = 64;
+const GIT_MAX_BUFFER = 1024 * 1024;
+const GIT_TIMEOUT_MS = 15_000;
 
 const runId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/);
 const sha = z.string().regex(/^[a-f0-9]{40}$/);
-const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const text = z.string().trim().min(1);
 const exact = z.string().refine((value) => value.trim().length > 0);
+const boundedText = text.max(MAX_TEXT);
+const boundedExact = exact.max(MAX_TEXT);
 const role = { role: z.literal("simplifier"), roleVersion: z.literal(1) };
-export const reviewPrepareInput = z.strictObject({
+const prepareMeta = {
 	workId: planInput.shape.workId,
 	baseSha: sha.describe(
-		"Exact 40 lowercase hex Git commit SHA for the old side (BASE), not a ref.",
+		"Exact 40 lowercase hex SHA-1 Git commit for the old side (BASE), not a ref. Must exist locally and be an ancestor of headSha.",
 	),
 	headSha: sha.describe(
-		"Exact 40 lowercase hex Git commit SHA for the new side (HEAD), not a ref.",
+		"Exact 40 lowercase hex SHA-1 Git commit for the new side (HEAD), not a ref. Must exist locally.",
 	),
-	objective: text.describe(
-		"The simplification objective for this Simplifier review.",
-	),
+};
+const objectiveDescription =
+	"The simplification objective for this Simplifier review (up to 2000 characters).";
+const invariantsDescription =
+	"At least one behavior or contract the Simplifier must preserve (up to 32 entries, 2000 characters each).";
+const rulesDescription =
+	"Additional review constraints (up to 32 entries, 2000 characters each). Use an empty array if none.";
+const testRefsDescription =
+	"Known test or verification references for the reviewer, not commands to execute (up to 32 entries, 2000 characters each). Use an empty array if none.";
+export const reviewPrepareInput = z.strictObject({
+	...prepareMeta,
+	objective: text.describe(objectiveDescription),
 	invariants: z
 		.array(text)
 		.min(1)
-		.describe(
-			"At least one behavior or contract the Simplifier must preserve.",
-		),
-	rules: z
-		.array(text)
-		.describe("Additional review constraints. Use an empty array if none."),
-	testRefs: z
-		.array(text)
-		.describe(
-			"Known test or verification references for the reviewer, not commands to execute. Use an empty array if none.",
-		),
+		.max(MAX_LIST)
+		.describe(invariantsDescription),
+	rules: z.array(text).max(MAX_LIST).describe(rulesDescription),
+	testRefs: z.array(text).max(MAX_LIST).describe(testRefsDescription),
 });
 const manifestSchema = z.strictObject({
 	schemaVersion: z.literal(1),
-	...reviewPrepareInput.shape,
+	...prepareMeta,
+	objective: boundedText.describe(objectiveDescription),
+	invariants: z
+		.array(boundedText)
+		.min(1)
+		.max(MAX_LIST)
+		.describe(invariantsDescription),
+	rules: z.array(boundedText).max(MAX_LIST).describe(rulesDescription),
+	testRefs: z.array(boundedText).max(MAX_LIST).describe(testRefsDescription),
 	...role,
 	changedPaths: z
-		.array(exact)
+		.array(boundedExact)
 		.min(1)
 		.max(16)
 		.describe("Exact Git-relative paths in this prepared review."),
@@ -62,25 +81,29 @@ const manifestSchema = z.strictObject({
 });
 type Manifest = z.infer<typeof manifestSchema>;
 const finding = z.strictObject({
-	path: exact.describe("Exact Git-relative path from changedPaths."),
+	path: boundedExact.describe("Exact Git-relative path from changedPaths."),
 	side: z
 		.enum(["BASE", "HEAD"])
 		.describe("BASE for a removed line, HEAD for an added line."),
 	line: z
 		.int()
 		.positive()
-		.describe("1-based changed line on the specified side of the diff."),
-	quote: exact.describe(
-		"Exact line text without the diff marker. The host verifies it against the retained diff.",
+		.describe(
+			"1-based line number on the specified side of the diff. The host verifies changed-line membership via scopeStatus; review_finalize checks exact blob line text.",
+		),
+	quote: boundedExact.describe(
+		"Exact line text without the diff marker. review_finalize verifies exact text at (path, side, line) in the commit blob; the host verifies it belongs to a changed diff line.",
 	),
-	maintenanceCost: text.describe(
+	maintenanceCost: boundedText.describe(
 		"Concrete maintenance cost introduced or exposed by this change.",
 	),
-	proposal: text.describe(
+	proposal: boundedText.describe(
 		"Specific simplification to consider; no edit is applied.",
 	),
-	preserve: text.describe("Behavior or contract the proposal must preserve."),
-	verification: text.describe(
+	preserve: boundedText.describe(
+		"Behavior or contract the proposal must preserve.",
+	),
+	verification: boundedText.describe(
 		"How a human or test could verify preserved behavior.",
 	),
 });
@@ -114,7 +137,7 @@ export const reviewFinalizeInput = z.strictObject({
 			scopeStatus: z
 				.enum(["pass", "fail", "unknown"])
 				.describe(
-					"Host check of review scope and exact changed lines in the retained diff.",
+					"Host-declared check of review scope and exact changed lines in the retained diff (not independently recomputed by the MCP).",
 				),
 			taskAnchor: digest.describe(
 				"Exact expectedTaskAnchor from the prepared binding.",
@@ -122,15 +145,13 @@ export const reviewFinalizeInput = z.strictObject({
 			artifactRevision: digest.describe(
 				"SHA-256 of the canonical prepared manifest JSON, not diffSha256. Use the digest in the binding task constraint review_manifest_sha256.",
 			),
-			reference: text
-				.max(2000)
-				.describe(
-					"Host evidence reference for the matched terminal event and scope check.",
-				),
+			reference: boundedText.describe(
+				"Host evidence reference for the matched terminal event and scope check.",
+			),
 		})
 		.nullable()
 		.describe(
-			"Required host observation; pass explicit null if absent, never a claim from the worker.",
+			"Required host-supplied observation (not authenticated by the MCP); pass explicit null if absent, never a claim from the worker.",
 		),
 	receipt: z
 		.strictObject({
@@ -143,13 +164,17 @@ export const reviewFinalizeInput = z.strictObject({
 			),
 			...role,
 			reviewedPaths: z
-				.array(exact)
+				.array(boundedExact)
+				.max(MAX_LIST)
 				.describe(
 					"Exact reviewed paths. Closing requires coverage of all manifest.changedPaths.",
 				),
 			findings: z
 				.array(finding)
-				.describe("Read-only Simplifier proposals. An empty array is valid."),
+				.max(MAX_FINDINGS)
+				.describe(
+					"Read-only Simplifier proposals (up to 64). An empty array is valid.",
+				),
 		})
 		.nullable()
 		.describe(
@@ -202,9 +227,17 @@ function bindManifest(m: Manifest) {
 	});
 	return { contract, expectedTaskAnchor };
 }
+function hasControlChar(value: string) {
+	for (let i = 0; i < value.length; i += 1) {
+		const code = value.charCodeAt(i);
+		if (code < 0x20 || code === 0x7f) return true;
+	}
+	return false;
+}
 function validPath(path: string) {
 	return (
 		path.trim() === path &&
+		!hasControlChar(path) &&
 		!/^(?:~|[a-zA-Z]:)/.test(path) &&
 		!/[\r\n\\*?[\]]/.test(path) &&
 		!path.includes("\0") &&
@@ -228,11 +261,7 @@ function matches(m: Manifest, revision: string, binding: Finalize["binding"]) {
 			scope.kind === "declared" && isDeepStrictEqual(scope.read, m.changedPaths)
 		);
 	} catch (error) {
-		if (
-			error instanceof Error &&
-			error.message === "Task contract does not match supplied anchor"
-		)
-			return false;
+		if (error instanceof TaskAnchorMismatchError) return false;
 		throw error;
 	}
 }
@@ -295,7 +324,14 @@ function gitReader(root: string, head: string) {
 				`core.attributesFile=${devNull}`,
 				...args,
 			],
-			{ cwd, env, input },
+			{
+				cwd,
+				env,
+				input,
+				maxBuffer: GIT_MAX_BUFFER,
+				timeout: GIT_TIMEOUT_MS,
+				killSignal: "SIGKILL",
+			},
 		);
 		if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ENOBUFS")
 			outside("LIMITE_EXCEDIDO");
@@ -306,14 +342,13 @@ function gitReader(root: string, head: string) {
 		if (r.status !== 0) throw new ReviewError("ERROR", error);
 		return r.stdout;
 	}
-	git(["--version"]);
 	const top = git(["rev-parse", "--show-toplevel"], "REPO_INVALIDO")
 		.toString()
 		.replace(/\n$/, "");
 	if (top !== cwd) throw new ReviewError("ERROR", "REPO_INVALIDO");
-	return git;
+	return { cwd, git };
 }
-type Git = ReturnType<typeof gitReader>;
+type Git = ReturnType<typeof gitReader>["git"];
 function checkCommits(
 	git: Git,
 	base: string,
@@ -369,11 +404,11 @@ function prepare(root: string, input: z.infer<typeof reviewPrepareInput>) {
 	const { baseSha, headSha, objective, invariants, rules, testRefs } = input;
 	if (
 		[objective, ...invariants, ...rules, ...testRefs].some(
-			(t) => t.length > 2000,
+			(t) => t.length > MAX_TEXT,
 		)
 	)
 		outside("LIMITE_EXCEDIDO");
-	const git = gitReader(root, headSha);
+	const { cwd, git } = gitReader(root, headSha);
 	checkCommits(git, baseSha, headSha, false);
 	git(["merge-base", "--is-ancestor", baseSha, headSha]);
 	const attr = git(["rev-parse", "--git-path", "info/attributes"])
@@ -381,7 +416,7 @@ function prepare(root: string, input: z.infer<typeof reviewPrepareInput>) {
 		.replace(/\n$/, "");
 	let size: number | undefined;
 	try {
-		size = statSync(resolve(root, attr), { throwIfNoEntry: false })?.size;
+		size = statSync(resolve(cwd, attr), { throwIfNoEntry: false })?.size;
 	} catch {
 		throw new ReviewError("ERROR", "GIT_ERROR");
 	}
@@ -439,22 +474,41 @@ function evidence(
 	m: Manifest,
 	findings: z.infer<typeof finding>[],
 ) {
-	const git = gitReader(root, m.headSha);
+	const { git } = gitReader(root, m.headSha);
 	checkCommits(git, m.baseSha, m.headSha, true);
+	const blobs = new Map<string, string[] | null>();
 	for (const f of findings) {
 		if (!m.changedPaths.includes(f.path)) return false;
 		const commit = f.side === "BASE" ? m.baseSha : m.headSha;
-		const entry = git(
-			["--literal-pathspecs", "ls-tree", "-z", commit, "--", f.path],
-			"OBJETO_NO_DISPONIBLE",
-		);
-		if (!entry.length) return false;
-		const oid = /^100(?:644|755) blob ([a-f0-9]{40})\t/.exec(
-			decode(entry),
-		)?.[1];
-		if (!oid) return false;
-		const blob = decode(git(["cat-file", "blob", oid], "OBJETO_NO_DISPONIBLE"));
-		const lines = blob.split("\n");
+		const key = `${commit}\0${f.path}`;
+		let lines = blobs.get(key);
+		if (lines === undefined) {
+			const entry = git(
+				["--literal-pathspecs", "ls-tree", "-z", commit, "--", f.path],
+				"OBJETO_NO_DISPONIBLE",
+			);
+			if (!entry.length) {
+				blobs.set(key, null);
+				return false;
+			}
+			const oid = /^100(?:644|755) blob ([a-f0-9]{40})\t/.exec(
+				decode(entry),
+			)?.[1];
+			if (!oid) {
+				blobs.set(key, null);
+				return false;
+			}
+			const blob = decode(
+				git(["cat-file", "blob", oid], "OBJETO_NO_DISPONIBLE"),
+			);
+			if (blob.includes("\0")) {
+				blobs.set(key, null);
+				return false;
+			}
+			lines = blob.split("\n");
+			blobs.set(key, lines);
+		}
+		if (lines === null) return false;
 		const line = lines[f.line - 1];
 		if (
 			line === undefined ||

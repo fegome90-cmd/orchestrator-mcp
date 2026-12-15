@@ -17,8 +17,10 @@ import {
 	reviewPrepareInput,
 } from "./review.js";
 
-const instructions =
+const defaultInstructions =
 	"You are the sole director. Use these optional tools only when useful. Keep the original task contract and expected anchor in the host. An anchor matches supplied content, not authorization. Inspect actual evidence and stop when the objective is satisfied. No mandatory pipeline.";
+const reviewInstructions =
+	"You are the sole director. The four general tools are optional with no mandatory pipeline. If you start a Simplifier review with review_prepare and receive LISTO, launch one read-only Simplifier in a host-enforced sandbox and close with review_finalize using host-supplied evidence. Keep the original task contract and expected anchor in the host. An anchor matches supplied content, not authorization.";
 const result = (value: unknown, isError = false) => ({
 	...(isError ? { isError: true } : {}),
 	content: [{ type: "text" as const, text: JSON.stringify(value) }],
@@ -30,9 +32,10 @@ const annotations = {
 	openWorldHint: false,
 };
 export function createServer() {
+	const root = process.env.ORCHESTRATOR_REVIEW_REPO;
 	const server = new McpServer(
 		{ name: "orchestrator", version: "0.2.0" },
-		{ instructions },
+		{ instructions: root ? reviewInstructions : defaultInstructions },
 	);
 	server.registerTool(
 		"plan",
@@ -51,7 +54,7 @@ export function createServer() {
 		"delegate",
 		{
 			description:
-				"Package an assignment from the original task contract retained by the host. Provide expectedTaskAnchor to check it against the original anchor. The optional worker is a label for a choice already made by the host. No dispatch or model selection.",
+				"Package an assignment from the original task contract retained by the host. expectedTaskAnchor is optional for packaging (without it anchorStatus is not_provided) and required to verify against the original anchor. The optional worker is a label for a choice already made by the host. No dispatch or model selection.",
 			inputSchema: delegateInput,
 			annotations,
 		},
@@ -77,14 +80,13 @@ export function createServer() {
 		},
 		async (input) => result(correct(input)),
 	);
-	const root = process.env.ORCHESTRATOR_REVIEW_REPO;
 	if (root) {
 		const review = createReviewService(root);
 		server.registerTool(
 			"review_prepare",
 			{
 				description:
-					"Prepare a read-only Simplifier review for two exact commits in the configured repository. Read status from the JSON in content[0].text: LISTO gives a manifest, diff and binding to retain unchanged; SIN_DIFF needs no reviewer; FUERA_DE_ALCANCE stops this review; ERROR is a failure. Only for LISTO does the host launch one Simplifier. This tool does not dispatch or edit.",
+					"Prepare a read-only Simplifier review for two exact local SHA-1 commits in the configured repository (baseSha must be an ancestor of headSha). Read status from the JSON in content[0].text: LISTO gives a manifest, diff and binding to retain unchanged; SIN_DIFF needs no reviewer; FUERA_DE_ALCANCE stops this review; ERROR is a failure (only ERROR sets isError). Only for LISTO does the host launch one Simplifier in a host-enforced read-only environment. This tool does not dispatch, sandbox or edit.",
 				inputSchema: reviewPrepareInput,
 				annotations,
 			},
@@ -97,7 +99,7 @@ export function createServer() {
 			"review_finalize",
 			{
 				description:
-					"Close a prepared review using its retained manifest and binding, a Simplifier receipt and independent host observation. The host checks actual run completion and exact changed diff lines. Read status from the JSON in content[0].text: INCOMPLETO lacks required evidence, OBSOLETO does not match the prepared review, CON_PROPUESTAS and SIN_PROPUESTAS are closed, and ERROR is a failure. reported_pass is not independent quality approval or authority to edit or merge.",
+					"Close a prepared review using its retained manifest and binding, a Simplifier receipt and host-supplied observation (not authenticated by the MCP). review_finalize checks manifest/binding consistency, path coverage and exact blob line text at (path, side, line); the host attests actual run completion and changed diff line membership via scopeStatus. Read status from the JSON in content[0].text: INCOMPLETO lacks required evidence, OBSOLETO does not match the prepared review, FUERA_DE_ALCANCE rejects unreadable or oversized blobs, CON_PROPUESTAS and SIN_PROPUESTAS are closed, and ERROR is a failure (only ERROR sets isError). reported_pass is not independent quality approval or authority to edit or merge.",
 				inputSchema: reviewFinalizeInput,
 				annotations,
 			},

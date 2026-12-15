@@ -52,6 +52,14 @@ test("T1: opt-in, schema errors and invalid checkout retain original tools", asy
 				(await client.listTools()).tools.map((t) => t.name).sort(),
 				root ? enabled : original,
 			);
+			const instructions = client.getInstructions() ?? "";
+			if (root) {
+				assert.match(instructions, /review_prepare/);
+				assert.match(instructions, /host-enforced sandbox/i);
+			} else {
+				assert.match(instructions, /No mandatory pipeline\./);
+				assert.doesNotMatch(instructions, /review_prepare/);
+			}
 			if (root) {
 				assert.deepEqual(await call(client, "review_prepare", input, true), {
 					status: "ERROR",
@@ -84,14 +92,16 @@ test("tools/list explains how to prepare and close a review", async () => {
 	const client = await connect("relative");
 	try {
 		const catalog = (await client.listTools()).tools;
+		const delegateTool = catalog.find((entry) => entry.name === "delegate");
+		assert.match(delegateTool?.description ?? "", /optional for packaging/i);
 		for (const [name, statuses, fields] of [
 			[
 				"review_prepare",
 				/LISTO.*SIN_DIFF.*FUERA_DE_ALCANCE/,
 				[
 					["workId", /host/i],
-					["baseSha", /40.*hex/i],
-					["headSha", /40.*hex/i],
+					["baseSha", /40.*hex.*locally.*ancestor/i],
+					["headSha", /40.*hex.*locally/i],
 					["objective", /simplifier/i],
 					["invariants", /preserve/i],
 					["rules", /empty/i],
@@ -100,12 +110,15 @@ test("tools/list explains how to prepare and close a review", async () => {
 			],
 			[
 				"review_finalize",
-				/INCOMPLETO.*OBSOLETO.*CON_PROPUESTAS.*SIN_PROPUESTAS/,
+				/INCOMPLETO.*OBSOLETO.*FUERA_DE_ALCANCE.*CON_PROPUESTAS.*SIN_PROPUESTAS/,
 				[
 					["manifest", /review_prepare/],
 					["binding", /review_prepare/],
 					["expectedRunId", /64.*provider/i],
-					["observation", /host.*null/i],
+					[
+						"observation",
+						/not authenticated.*host.*null|host.*not authenticated.*null/i,
+					],
 					[
 						"observation.anyOf.0.properties.artifactRevision",
 						/manifest.*not.*diffSha256/i,
@@ -118,6 +131,21 @@ test("tools/list explains how to prepare and close a review", async () => {
 			assert.ok(tool);
 			assert.match(tool.description ?? "", statuses);
 			assert.match(tool.description ?? "", /content\[0\]\.text/);
+			if (name === "review_finalize") {
+				assert.match(tool.description ?? "", /not authenticated/i);
+			}
+			for (const [key, schema] of Object.entries(
+				tool.inputSchema.properties ?? {},
+			)) {
+				assert.ok(
+					typeof schema === "object" &&
+						schema !== null &&
+						"description" in schema &&
+						typeof schema.description === "string" &&
+						schema.description.trim().length > 0,
+					`${name}.${key} missing description`,
+				);
+			}
 			for (const [path, expected] of fields) {
 				const description: unknown = path
 					.split(".")

@@ -12,8 +12,18 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
-import { auditInput } from "../src/core.js";
-import { createReviewService, reviewFinalizeInput } from "../src/review.js";
+import {
+	auditInput,
+	fragment,
+	plan,
+	planInput,
+	TaskAnchorMismatchError,
+} from "../src/core.js";
+import {
+	createReviewService,
+	reviewFinalizeInput,
+	reviewPrepareInput,
+} from "../src/review.js";
 
 function fixture(t: TestContext) {
 	const dir = mkdtempSync(join(tmpdir(), "simplifier-"));
@@ -468,4 +478,215 @@ test("T6: unavailable objects, even with empty findings for missing commit", (t)
 	);
 	hide(input.baseSha);
 	assert.deepEqual(finalize(packet), missing);
+});
+test("T3/hardening: control characters in path and symlinked repo attributes", (t) => {
+	const { dir, write, prepare, input } = fixture(t);
+	const gitRaw = (args: string[], stdin?: Buffer | string) =>
+		execFileSync("git", args, {
+			cwd: dir,
+			encoding: "utf8",
+			input: stdin,
+		}).trim();
+	const blob = gitRaw(["hash-object", "-w", "--stdin"], "ok");
+	gitRaw(
+		["update-index", "-z", "--index-info"],
+		Buffer.from(`100644 ${blob}\tsrc/tab\tfile.ts\0`),
+	);
+	const tree = gitRaw(["write-tree"]);
+	const headSha = gitRaw([
+		"-c",
+		"user.name=Fixture",
+		"-c",
+		"user.email=fixture@example.invalid",
+		"commit-tree",
+		tree,
+		"-p",
+		input.headSha,
+		"-m",
+		"tab path",
+	]);
+	assert.deepEqual(prepare({ ...input, headSha }), {
+		status: "FUERA_DE_ALCANCE",
+		reason: "RUTA_NO_ADMITIDA",
+	});
+	const linkRoot = mkdtempSync(join(tmpdir(), "simplifier-link-"));
+	t.after(() => rmSync(linkRoot, { recursive: true, force: true }));
+	const repoLink = join(linkRoot, "repo");
+	symlinkSync(dir, repoLink, "junction");
+	write(".git/info/attributes", "score.ts -diff\n");
+	assert.deepEqual(createReviewService(repoLink).prepare(input), {
+		status: "FUERA_DE_ALCANCE",
+		reason: "ATRIBUTOS_LOCALES_NO_ADMITIDOS",
+	});
+});
+test("T3/hardening: Zod bounds on review inputs, manifest and receipt", (t) => {
+	const { input, packet, prepare } = fixture(t);
+	const overList = Array.from({ length: 33 }, (_, i) => `item-${i}`);
+	for (const badPrepare of [
+		{ ...input, invariants: overList },
+		{ ...input, rules: overList },
+		{ ...input, testRefs: overList },
+	]) {
+		assert.equal(reviewPrepareInput.safeParse(badPrepare).success, false);
+	}
+	assert.deepEqual(prepare({ ...input, objective: "x".repeat(2001) }), {
+		status: "FUERA_DE_ALCANCE",
+		reason: "LIMITE_EXCEDIDO",
+	});
+	const overFindings = Array.from({ length: 65 }, (_, i) => ({
+		...proposal,
+		proposal: `proposal-${i}`,
+	}));
+	for (const badFinalize of [
+		{
+			...packet,
+			manifest: { ...packet.manifest, objective: "x".repeat(2001) },
+		},
+		{
+			...packet,
+			receipt: { ...packet.receipt, reviewedPaths: overList },
+		},
+		{
+			...packet,
+			receipt: { ...packet.receipt, findings: overFindings },
+		},
+		{
+			...packet,
+			receipt: {
+				...packet.receipt,
+				findings: [{ ...proposal, proposal: "x".repeat(2001) }],
+			},
+		},
+	]) {
+		assert.equal(reviewFinalizeInput.safeParse(badFinalize).success, false);
+	}
+	assert.equal(
+		new TaskAnchorMismatchError().message,
+		"Task contract does not match supplied anchor",
+	);
+});
+test("T6/hardening: context-line boundary relies on scopeStatus and rejects NUL blobs", (t) => {
+	const { write, commit, packet, finalize } = fixture(t);
+	const { observation, receipt } = packet;
+	const contextFinding = {
+		...proposal,
+		line: 1,
+		quote: "function score(x: boolean) {",
+	};
+	assert.deepEqual(
+		finalize({
+			...packet,
+			receipt: { ...receipt, findings: [contextFinding, proposal] },
+		}),
+		{
+			status: "CON_PROPUESTAS",
+			findings: [contextFinding, proposal],
+			auditStatus: "reported_pass",
+		},
+	);
+	assert.deepEqual(
+		finalize({
+			...packet,
+			observation: { ...observation, scopeStatus: "fail" },
+			receipt: { ...receipt, findings: [contextFinding] },
+		}),
+		{ status: "INCOMPLETO", reason: "ALCANCE_NO_ACREDITADO" },
+	);
+	write("nul.ts", "line1\n\0line2\n");
+	const nulHeadSha = commit();
+	const nulManifest = {
+		schemaVersion: 1 as const,
+		workId: packet.manifest.workId,
+		baseSha: packet.manifest.baseSha,
+		headSha: nulHeadSha,
+		objective: packet.manifest.objective,
+		invariants: packet.manifest.invariants,
+		rules: packet.manifest.rules,
+		testRefs: packet.manifest.testRefs,
+		role: "simplifier" as const,
+		roleVersion: 1 as const,
+		changedPaths: ["nul.ts"],
+		diffSha256: foreign,
+	};
+	const revision = createHash("sha256")
+		.update(JSON.stringify(nulManifest))
+		.digest("hex");
+	const p = plan(
+		planInput.parse({
+			workId: nulManifest.workId,
+			objective: nulManifest.objective,
+			tasks: [
+				{
+					id: "simplifier",
+					goal: "Revisar simplificacion sin cambiar comportamiento",
+					dependsOn: [],
+					scope: {
+						kind: "declared",
+						namespace: "repo",
+						read: ["nul.ts"],
+						write: [],
+					},
+					constraints: [`review_manifest_sha256:${revision}`],
+					acceptance: [
+						{
+							id: "review_completed",
+							check: "Recibo valido y terminacion observada para esta revision",
+						},
+					],
+				},
+			],
+		}),
+	);
+	const taskAnchor = p.taskAnchors[0]?.anchor;
+	assert.ok(taskAnchor);
+	const nulContract = fragment.parse({
+		workId: nulManifest.workId,
+		objective: nulManifest.objective,
+		contractRevision: p.contractRevision,
+		task: {
+			id: "simplifier",
+			goal: "Revisar simplificacion sin cambiar comportamiento",
+			dependsOn: [],
+			scope: {
+				kind: "declared",
+				namespace: "repo",
+				read: ["nul.ts"],
+				write: [],
+			},
+			constraints: [`review_manifest_sha256:${revision}`],
+			acceptance: [
+				{
+					id: "review_completed",
+					check: "Recibo valido y terminacion observada para esta revision",
+				},
+			],
+		},
+	});
+	assert.deepEqual(
+		finalize({
+			manifest: nulManifest,
+			binding: { contract: nulContract, expectedTaskAnchor: taskAnchor },
+			expectedRunId: packet.expectedRunId,
+			observation: {
+				...observation,
+				taskAnchor,
+				artifactRevision: revision,
+			},
+			receipt: {
+				...receipt,
+				taskAnchor,
+				diffSha256: foreign,
+				reviewedPaths: ["nul.ts"],
+				findings: [
+					{
+						...proposal,
+						path: "nul.ts",
+						line: 1,
+						quote: "line1",
+					},
+				],
+			},
+		}),
+		{ status: "INCOMPLETO", reason: "EVIDENCIA_INVALIDA" },
+	);
 });

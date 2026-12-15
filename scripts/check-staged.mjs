@@ -9,7 +9,7 @@ const lefthookVersion = "2.2.2";
 function runLefthook() {
 	const version = spawnSync("lefthook", ["version"], { env, encoding: "utf8" });
 	if (version.status !== 0 || version.stdout.trim() !== lefthookVersion) {
-		console.error(`Pre-commit: se requiere Lefthook ${lefthookVersion} en PATH. Consulta README.md.`);
+		console.error(`Pre-commit: se requiere Lefthook ${lefthookVersion} en PATH. Consulta README.es.md.`);
 		return 1;
 	}
 
