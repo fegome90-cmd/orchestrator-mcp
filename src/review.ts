@@ -29,6 +29,7 @@ const text = z.string().trim().min(1);
 const exact = z.string().refine((value) => value.trim().length > 0);
 const boundedText = text.max(MAX_TEXT);
 const boundedExact = exact.max(MAX_TEXT);
+const boundedQuote = z.string().max(MAX_TEXT);
 const role = { role: z.literal("simplifier"), roleVersion: z.literal(1) };
 const prepareMeta = {
 	workId: planInput.shape.workId,
@@ -91,8 +92,8 @@ const finding = z.strictObject({
 		.describe(
 			"1-based line number on the specified side of the diff. The host verifies changed-line membership via scopeStatus; review_finalize checks exact blob line text.",
 		),
-	quote: boundedExact.describe(
-		"Exact line text without the diff marker. review_finalize verifies exact text at (path, side, line) in the commit blob; the host verifies it belongs to a changed diff line.",
+	quote: boundedQuote.describe(
+		"Exact line text without the diff marker (a trailing CR on CRLF lines is normalized on both sides; blank or whitespace-only lines are allowed). review_finalize verifies exact text at (path, side, line) in the commit blob; the host verifies it belongs to a changed diff line.",
 	),
 	maintenanceCost: boundedText.describe(
 		"Concrete maintenance cost introduced or exposed by this change.",
@@ -437,6 +438,8 @@ function prepare(root: string, input: z.infer<typeof reviewPrepareInput>) {
 	);
 	const bytes = git([
 		"-c",
+		"core.bigFileThreshold=512m",
+		"-c",
 		"core.quotePath=true",
 		"-c",
 		"diff.suppressBlankEmpty=false",
@@ -468,6 +471,17 @@ function prepare(root: string, input: z.infer<typeof reviewPrepareInput>) {
 		binding: bindManifest(manifest),
 	};
 }
+type BlobLine = { text: string; crlf: boolean };
+function splitBlobLines(blob: string): BlobLine[] {
+	if (blob.length === 0) return [];
+	const hasTrailingLf = blob.endsWith("\n");
+	const raw = (hasTrailingLf ? blob.slice(0, -1) : blob).split("\n");
+	return raw.map((line, index) => {
+		const followedByLf = index < raw.length - 1 || hasTrailingLf;
+		const crlf = followedByLf && line.endsWith("\r");
+		return { text: crlf ? line.slice(0, -1) : line, crlf };
+	});
+}
 function evidence(
 	root: string,
 	m: Manifest,
@@ -475,7 +489,7 @@ function evidence(
 ) {
 	const { git } = gitReader(root, m.headSha);
 	checkCommits(git, m.baseSha, m.headSha, true);
-	const blobs = new Map<string, string[]>();
+	const blobs = new Map<string, BlobLine[]>();
 	for (const f of findings) {
 		if (!m.changedPaths.includes(f.path)) return false;
 		const commit = f.side === "BASE" ? m.baseSha : m.headSha;
@@ -495,15 +509,13 @@ function evidence(
 				git(["cat-file", "blob", oid], "OBJETO_NO_DISPONIBLE"),
 			);
 			if (blob.includes("\0")) return false;
-			lines = blob.split("\n");
+			lines = splitBlobLines(blob);
 			blobs.set(key, lines);
 		}
-		const line = lines[f.line - 1];
-		if (
-			line === undefined ||
-			(f.line < lines.length ? line.replace(/\r$/, "") : line) !== f.quote
-		)
-			return false;
+		const lineEntry = lines[f.line - 1];
+		if (lineEntry === undefined) return false;
+		const quote = lineEntry.crlf ? f.quote.replace(/\r$/, "") : f.quote;
+		if (lineEntry.text !== quote) return false;
 	}
 	return true;
 }

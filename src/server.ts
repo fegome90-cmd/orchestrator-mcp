@@ -86,7 +86,7 @@ export function createServer() {
 			"review_prepare",
 			{
 				description:
-					"Prepare a read-only Simplifier review for two exact local SHA-1 commits in the configured repository (baseSha must be an ancestor of headSha). Read status from the JSON in content[0].text: LISTO gives a manifest, diff and binding to retain unchanged; SIN_DIFF needs no reviewer; FUERA_DE_ALCANCE stops this review; ERROR is a failure (only ERROR sets isError). Only for LISTO does the host launch one Simplifier in a host-enforced read-only environment. This tool does not dispatch, sandbox or edit.",
+					"Prepare a read-only Simplifier review for two exact local SHA-1 commits in the configured repository (baseSha must be an ancestor of headSha). Read status from the JSON in content[0].text: LISTO gives a manifest, diff and binding to retain unchanged; SIN_DIFF needs no reviewer; FUERA_DE_ALCANCE stops this review; ERROR is a failure (only ERROR and MCP schema validation failures set isError). Only for LISTO does the host launch one Simplifier in a host-enforced read-only environment. This tool does not dispatch, sandbox or edit.",
 				inputSchema: reviewPrepareInput,
 				annotations,
 			},
@@ -99,7 +99,7 @@ export function createServer() {
 			"review_finalize",
 			{
 				description:
-					"Close a prepared review using its retained manifest and binding, a Simplifier receipt and host-supplied observation (not authenticated by the MCP). review_finalize checks manifest/binding consistency, path coverage and exact blob line text at (path, side, line); the host attests actual run completion and changed diff line membership via scopeStatus. Read status from the JSON in content[0].text: INCOMPLETO lacks required evidence, OBSOLETO does not match the prepared review, FUERA_DE_ALCANCE rejects unreadable or oversized blobs, CON_PROPUESTAS and SIN_PROPUESTAS are closed, and ERROR is a failure (only ERROR sets isError). reported_pass is not independent quality approval or authority to edit or merge.",
+					"Close a prepared review using its retained manifest and binding, a Simplifier receipt and host-supplied observation (not authenticated by the MCP). review_finalize checks manifest/binding consistency, path coverage and exact blob line text at (path, side, line); the host attests actual run completion and changed diff line membership via scopeStatus. Read status from the JSON in content[0].text: INCOMPLETO lacks required evidence, OBSOLETO does not match the prepared review, FUERA_DE_ALCANCE rejects invalid-UTF-8 or oversized blobs, CON_PROPUESTAS and SIN_PROPUESTAS are closed, and ERROR is a failure such as REPO_INVALIDO or OBJETO_NO_DISPONIBLE (only ERROR and MCP schema validation failures set isError). reported_pass is not independent quality approval or authority to edit or merge.",
 				inputSchema: reviewFinalizeInput,
 				annotations,
 			},

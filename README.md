@@ -169,7 +169,7 @@ When `ORCHESTRATOR_REVIEW_REPO` is set to the absolute path of a trusted local G
 
 - Enable `ORCHESTRATOR_REVIEW_REPO` only for clients authorized to read raw commit contents: `diff` includes original lines without redaction.
 - Launch a single Simplifier only when `review_prepare` returns `LISTO` (`SIN_DIFF`, `FUERA_DE_ALCANCE`, and `ERROR` do not start a review).
-- Read domain `status` from the JSON in `content[0].text` (`INCOMPLETO`, `OBSOLETO`, `FUERA_DE_ALCANCE`, `CON_PROPUESTAS`, `SIN_PROPUESTAS`); only `status === "ERROR"` sets MCP `isError: true`.
+- Always check MCP `isError` before parsing `content[0].text` as domain JSON: schema validation errors (such as an extra `repo` field) return `isError: true` with plain non-JSON text and no domain `status`. For JSON domain responses, read `status` (`INCOMPLETO`, `OBSOLETO`, `FUERA_DE_ALCANCE` for invalid-UTF-8 or oversized blobs, `CON_PROPUESTAS`, `SIN_PROPUESTAS`); only `status === "ERROR"` (including `REPO_INVALIDO` and `OBJETO_NO_DISPONIBLE` if a prepared commit/blob becomes unavailable) sets `isError: true`.
 - The MCP server does **not** dispatch agents, enforce a read-only sandbox, or authenticate host observations (`sourceKind: "host_observation"`). `review_finalize` checks `manifest`/`binding` consistency, `changedPaths` coverage, and exact blob line text at `(path, side, line)`, while the host attests actual run completion and changed diff-line membership via `scopeStatus`.
 - End-to-end flow has been verified with an external `read-only` Codex CLI Simplifier process; running a write-blocked Simplifier directly inside T3 Code remains unverified, so the host must enforce read-only isolation.
 
@@ -183,7 +183,7 @@ npm run check
 npm test
 ```
 
-CI runs `check` and `npm test` on Node.js 22 (and `chromium` UI regression tests on PRs via `npm run test:browser`). See [examples/t3/README.md](examples/t3/README.md) for the portable T3 selector example and the [Spanish technical reference](README.es.md) for development conventions, optional pre-commit setup, and PR/worktree guidance.
+Requires Node.js >= 22 (and Git >= 2.45.0 for `--no-lazy-fetch` in the review tools and test suite). CI runs `check` and `npm test` on Node.js 22 (and `chromium` UI regression tests on PRs via `npm run test:browser`). See [examples/t3/README.md](examples/t3/README.md) for the portable T3 selector example and the [Spanish technical reference](README.es.md) for development conventions, optional pre-commit setup, and PR/worktree guidance.
 
 ## License
 

@@ -4,10 +4,35 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+
+function isolatedGitEnv(homeDir: string): NodeJS.ProcessEnv {
+	return {
+		PATH: process.env.PATH,
+		SystemRoot: process.env.SystemRoot,
+		HOME: homeDir,
+		GIT_CONFIG_NOSYSTEM: "1",
+		GIT_CONFIG_GLOBAL: join(homeDir, "empty-git-config"),
+	};
+}
+function assertMinGitVersion() {
+	const raw = execFileSync("git", ["--version"], {
+		encoding: "utf8",
+		env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot },
+	}).trim();
+	const match = /^git version (\d+)\.(\d+)/.exec(raw);
+	const major = Number(match?.[1] ?? 0);
+	const minor = Number(match?.[2] ?? 0);
+	if (major < 2 || (major === 2 && minor < 45)) {
+		throw new Error(
+			`Git >= 2.45.0 is required for --no-lazy-fetch in review tests (found: ${raw})`,
+		);
+	}
+}
+before(() => assertMinGitVersion());
 
 const original = ["audit", "correct", "delegate", "plan"];
 const enabled = [...original, "review_finalize", "review_prepare"];
@@ -175,9 +200,10 @@ test("tools/list explains how to prepare and close a review", async () => {
 test("T1/T7: restart same stdio binary after moving HEAD, no re-diff", async (t) => {
 	const dir = mkdtempSync(join(tmpdir(), "review-stdio-"));
 	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const env = isolatedGitEnv(dir);
 	const git = (...args: string[]) =>
-		execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
-	git("init", "-q", "--object-format=sha1");
+		execFileSync("git", args, { cwd: dir, env, encoding: "utf8" }).trim();
+	git("init", "-q", "--template=", "--object-format=sha1");
 	function commit(value: string) {
 		writeFileSync(join(dir, "score.ts"), value);
 		git("add", "score.ts");

@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type TestContext, test } from "node:test";
+import { before, type TestContext, test } from "node:test";
 import {
 	auditInput,
 	delegate,
@@ -27,12 +27,38 @@ import {
 	reviewPrepareInput,
 } from "../src/review.js";
 
+function isolatedGitEnv(homeDir: string): NodeJS.ProcessEnv {
+	return {
+		PATH: process.env.PATH,
+		SystemRoot: process.env.SystemRoot,
+		HOME: homeDir,
+		GIT_CONFIG_NOSYSTEM: "1",
+		GIT_CONFIG_GLOBAL: join(homeDir, "empty-git-config"),
+	};
+}
+function assertMinGitVersion() {
+	const raw = execFileSync("git", ["--version"], {
+		encoding: "utf8",
+		env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot },
+	}).trim();
+	const match = /^git version (\d+)\.(\d+)/.exec(raw);
+	const major = Number(match?.[1] ?? 0);
+	const minor = Number(match?.[2] ?? 0);
+	if (major < 2 || (major === 2 && minor < 45)) {
+		throw new Error(
+			`Git >= 2.45.0 is required for --no-lazy-fetch in review tests (found: ${raw})`,
+		);
+	}
+}
+before(() => assertMinGitVersion());
+
 function fixture(t: TestContext) {
 	const dir = mkdtempSync(join(tmpdir(), "simplifier-"));
 	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const env = isolatedGitEnv(dir);
 	const git = (...args: string[]) =>
-		execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
-	git("init", "-q", "--object-format=sha1");
+		execFileSync("git", args, { cwd: dir, env, encoding: "utf8" }).trim();
+	git("init", "-q", "--template=", "--object-format=sha1");
 	const write = (path: string, data: string | Buffer) =>
 		writeFileSync(join(dir, path), data);
 	function commit() {
@@ -177,7 +203,10 @@ test("T2: two checkouts keep the review packet stable across local Git formattin
 	const otherRoot = mkdtempSync(join(tmpdir(), "simplifier-clone-"));
 	t.after(() => rmSync(otherRoot, { recursive: true, force: true }));
 	const other = join(otherRoot, "checkout");
-	execFileSync("git", ["clone", "-q", "--no-local", dir, other]);
+	const otherEnv = isolatedGitEnv(otherRoot);
+	execFileSync("git", ["clone", "-q", "--no-local", dir, other], {
+		env: otherEnv,
+	});
 	git("config", "core.abbrev", "7");
 	git("config", "core.quotePath", "true");
 	git("config", "diff.suppressBlankEmpty", "false");
@@ -199,7 +228,9 @@ test("T2: two checkouts keep the review packet stable across local Git formattin
 				["core.quotePath", quotePath],
 				["diff.suppressBlankEmpty", blankEmpty],
 			]) {
-				execFileSync("git", ["-C", other, "config", key, value]);
+				execFileSync("git", ["-C", other, "config", key, value], {
+					env: otherEnv,
+				});
 			}
 			const second = createReviewService(other).prepare(reviewInput);
 			assert.equal(second.status, "LISTO");
@@ -211,6 +242,19 @@ test("T2: two checkouts keep the review packet stable across local Git formattin
 			);
 		});
 	}
+	await t.test("core.bigFileThreshold", () => {
+		execFileSync("git", ["-C", other, "config", "core.bigFileThreshold", "1"], {
+			env: otherEnv,
+		});
+		const second = createReviewService(other).prepare(reviewInput);
+		assert.equal(second.status, "LISTO");
+		assert.equal(second.diff, first.diff);
+		assert.equal(second.manifest.diffSha256, first.manifest.diffSha256);
+		assert.equal(
+			second.binding.expectedTaskAnchor,
+			first.binding.expectedTaskAnchor,
+		);
+	});
 });
 test("T2: gitlink remains visible with ignoreSubmodules=all", (t) => {
 	const { write, git, input, prepare } = fixture(t);
@@ -254,8 +298,13 @@ for (const [path, reason] of [
 		mkdirSync(join(dir, "src"));
 		if (path === "bad-name") {
 			// APFS rejects non-UTF-8 names; put the same bytes directly in Git.
-			const git = (args: string[], input?: Buffer | string) =>
-				execFileSync("git", args, { cwd: dir, encoding: "utf8", input }).trim();
+			const git = (args: string[], stdin?: Buffer | string) =>
+				execFileSync("git", args, {
+					cwd: dir,
+					env: isolatedGitEnv(dir),
+					encoding: "utf8",
+					input: stdin,
+				}).trim();
 			const blob = git(["hash-object", "-w", "--stdin"], "ok");
 			git(
 				["update-index", "-z", "--index-info"],
@@ -486,6 +535,7 @@ test("T3/hardening: control characters in path and symlinked repo attributes", (
 	const gitRaw = (args: string[], stdin?: Buffer | string) =>
 		execFileSync("git", args, {
 			cwd: dir,
+			env: isolatedGitEnv(dir),
 			encoding: "utf8",
 			input: stdin,
 		}).trim();
@@ -699,4 +749,73 @@ test("T6/hardening: context-line boundary relies on scopeStatus and rejects NUL 
 		}),
 		{ status: "INCOMPLETO", reason: "EVIDENCIA_INVALIDA" },
 	);
+});
+test("T6/hardening: blank, whitespace-only, trailing-LF and CRLF quotes", (t) => {
+	const { write, commit, input, prepare, finalize } = fixture(t);
+	write("ws.ts", "keep\nold\r\n");
+	const baseSha = commit();
+	write("ws.ts", "keep\n\n   \nnew\r\n");
+	const headSha = commit();
+	const prepared = prepare({ ...input, baseSha, headSha });
+	assert.equal(prepared.status, "LISTO");
+	assert.deepEqual(prepared.manifest.changedPaths, ["ws.ts"]);
+	const runId = "ws-run";
+	const taskAnchor = prepared.binding.expectedTaskAnchor;
+	const packet = {
+		manifest: prepared.manifest,
+		binding: prepared.binding,
+		expectedRunId: runId,
+		observation: {
+			runId,
+			taskAnchor,
+			artifactRevision: createHash("sha256")
+				.update(JSON.stringify(prepared.manifest))
+				.digest("hex"),
+			reference: "fixture",
+			outcome: "FINISHED",
+			scopeStatus: "pass",
+		},
+		receipt: {
+			runId,
+			taskAnchor,
+			diffSha256: prepared.manifest.diffSha256,
+			role: "simplifier",
+			roleVersion: 1,
+			reviewedPaths: ["ws.ts"],
+			findings: [] as Array<typeof proposal>,
+		},
+	};
+	const wsFinding = (line: number, quote: string) => ({
+		...proposal,
+		path: "ws.ts",
+		side: "HEAD" as const,
+		line,
+		quote,
+	});
+	const validFindings = [
+		wsFinding(2, ""),
+		wsFinding(3, "   "),
+		wsFinding(4, "new"),
+		wsFinding(4, "new\r"),
+	];
+	assert.deepEqual(
+		finalize({
+			...packet,
+			receipt: { ...packet.receipt, findings: validFindings },
+		}),
+		{
+			status: "CON_PROPUESTAS",
+			findings: validFindings,
+			auditStatus: "reported_pass",
+		},
+	);
+	for (const bad of [wsFinding(5, ""), wsFinding(1, "keep\r")]) {
+		assert.deepEqual(
+			finalize({
+				...packet,
+				receipt: { ...packet.receipt, findings: [bad] },
+			}),
+			{ status: "INCOMPLETO", reason: "EVIDENCIA_INVALIDA" },
+		);
+	}
 });
