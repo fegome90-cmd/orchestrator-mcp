@@ -143,3 +143,13 @@ Los esquemas de entrada cambiaron. Sustituye el alcance antiguo por alcance tipa
 
 - [SDK TypeScript de MCP](https://github.com/modelcontextprotocol/typescript-sdk)
 - [Documentación de MCP TypeScript v2](https://ts.sdk.modelcontextprotocol.io/v2/)
+
+### Piloto opcional: Simplifier de solo lectura
+
+El mismo binario stdio conserva sus cuatro herramientas por defecto. Para habilitar dos más, inicia el proceso con **ORCHESTRATOR_REVIEW_REPO** apuntando a la raíz absoluta de un checkout local de confianza. Una ruta inválida produce **ERROR / REPO_INVALIDO** al preparar. No se aceptan rutas de repositorio por petición. Habilítalo sólo para clientes autorizados a ver el contenido de los commits: el diff incluye líneas originales, sin censura.
+
+1. **review_prepare** recibe workId, baseSha, headSha, objective, invariants (al menos una), rules y testRefs. Usa commits SHA-1 completos en minúscula, base ancestro del candidato. **LISTO** devuelve manifest, diff y binding. Guarda esos tres valores sin modificarlos. **SIN_DIFF** o **FUERA_DE_ALCANCE** no inician revisión.
+2. El anfitrión registra un ID de ejecución y entrega el diff, contexto, rutas y ancla a un único Simplifier. Este propone simplificaciones sin editar. El anfitrión comprueba la terminación satisfactoria de esa misma ejecución, cobertura completa y que cada propuesta se apoye en una línea añadida (HEAD) o eliminada (BASE) del diff retenido. No basta un mensaje final. La referencia de terminación es opaca. Para artifactRevision usa SHA-256 del JSON compacto UTF-8 del manifest en el orden devuelto, no el hash del diff.
+3. **review_finalize** recibe manifest, binding, expectedRunId, observation y receipt. Si falta la observación o el recibo, envía null explícito. **INCOMPLETO** indica evidencia insuficiente y **OBSOLETO** discrepancia de paquete o ejecución. **CON_PROPUESTAS** y **SIN_PROPUESTAS** sólo reflejan el informe y la observación aportados. No prueban equivalencia, no autentican al anfitrión y no autorizan cambios. Una entrada inválida es error MCP; **ERROR** también marca isError.
+
+Límites: Git con soporte para --no-lazy-fetch y --no-replace-objects, objetos locales disponibles, hasta 16 rutas relativas compatibles con el núcleo y textos de preparación de hasta 2000 caracteres. Sólo archivos regulares UTF-8 sin NUL, sin atributos locales en info/attributes ni patrones de ruta. Las lecturas que desbordan el búfer de spawnSync (1 MiB por defecto) se rechazan, no se truncan. No se recuperan objetos por red ni se conserva estado entre solicitudes. Las pruebas con fixtures y cliente SDK no certifican ningún anfitrión real.

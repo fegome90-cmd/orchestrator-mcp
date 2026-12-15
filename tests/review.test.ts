@@ -1,0 +1,449 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+	mkdirSync,
+	mkdtempSync,
+	renameSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type TestContext, test } from "node:test";
+import { auditInput } from "../src/core.js";
+import { createReviewService, reviewFinalizeInput } from "../src/review.js";
+
+function fixture(t: TestContext) {
+	const dir = mkdtempSync(join(tmpdir(), "simplifier-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const git = (...args: string[]) =>
+		execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
+	git("init", "-q", "--object-format=sha1");
+	const write = (path: string, data: string | Buffer) =>
+		writeFileSync(join(dir, path), data);
+	function commit() {
+		git("add", "-A");
+		git(
+			"-c",
+			"user.name=Fixture",
+			"-c",
+			"user.email=fixture@example.invalid",
+			"commit",
+			"-qm",
+			"fixture",
+		);
+		return git("rev-parse", "HEAD");
+	}
+	const middle = "  // gap\n".repeat(9);
+	write(
+		"score.ts",
+		`function score(x: boolean) {\n  return 0;\n}\n${middle}// old\n`,
+	);
+	write("labels.ts", "function labels(x: boolean) {\n  return 'no';\n}\n");
+	const baseSha = commit();
+	write(
+		"score.ts",
+		`function score(x: boolean) {\n  if (x) return 1;\n  return 1;\n}\n${middle}// new\n`,
+	);
+	write(
+		"labels.ts",
+		"function labels(x: boolean) {\n  if (x) return 'yes';\n  return 'no';\n}\n",
+	);
+	const headSha = commit();
+	const input = {
+		workId: "pilot",
+		baseSha,
+		headSha,
+		objective: " Shorten ",
+		invariants: [" Preserve "],
+		rules: [],
+		testRefs: [],
+	};
+	const service = createReviewService(dir);
+	const result = service.prepare(input);
+	assert.equal(result.status, "LISTO", JSON.stringify(result));
+	const { binding, manifest, diff } = result;
+	const runId = "run1";
+	const taskAnchor = binding.expectedTaskAnchor;
+	const artifactRevision = createHash("sha256")
+		.update(JSON.stringify(manifest))
+		.digest("hex");
+	const observation = {
+		runId,
+		taskAnchor,
+		artifactRevision,
+		reference: "fixture",
+		outcome: "FINISHED",
+		scopeStatus: "pass",
+	};
+	const receipt = {
+		runId,
+		taskAnchor,
+		diffSha256: manifest.diffSha256,
+		role: "simplifier",
+		roleVersion: 1,
+		reviewedPaths: ["score.ts", "labels.ts"],
+		findings: [],
+	};
+	const packet = {
+		manifest,
+		binding,
+		expectedRunId: runId,
+		observation,
+		receipt,
+	};
+	return { dir, git, write, commit, input, packet, diff, ...service };
+}
+const foreign = "0".repeat(64);
+const proposal = {
+	path: "score.ts",
+	side: "HEAD",
+	line: 2,
+	quote: "  if (x) return 1;",
+	maintenanceCost: "duplicate",
+	proposal: "remove branch",
+	preserve: "always returns 1",
+	verification: "test both cases",
+};
+
+test("T2: pinned bytes, inherited diff settings and local attributes", (t) => {
+	const { dir, git, write, input, packet, diff, prepare } = fixture(t);
+	const { manifest } = packet;
+	assert.deepEqual(createReviewService(join(dir, "score.ts")).prepare(input), {
+		status: "ERROR",
+		reason: "REPO_INVALIDO",
+	});
+	assert.deepEqual(manifest.changedPaths, ["labels.ts", "score.ts"]);
+	assert.equal(manifest.objective, "Shorten");
+	assert.equal(
+		manifest.diffSha256,
+		createHash("sha256").update(diff).digest("hex"),
+	);
+	assert.equal(diff.match(/^@@/gm)?.length, 3);
+	write("score.ts", "local");
+	git("add", "score.ts");
+	write(".gitattributes", "score.ts -diff\n");
+	write("order", "score.ts\nlabels.ts\n");
+	git("config", "diff.orderFile", join(dir, "order"));
+	git("config", "diff.interHunkContext", "20");
+	assert.deepEqual(prepare(input), {
+		status: "LISTO",
+		binding: packet.binding,
+		manifest,
+		diff,
+	});
+	assert.deepEqual(prepare({ ...input, headSha: input.baseSha }), {
+		status: "SIN_DIFF",
+		reason: "DIFF_VACIO",
+	});
+	for (const headSha of ["0".repeat(40), git("rev-parse", "HEAD:score.ts")]) {
+		assert.deepEqual(prepare({ ...input, headSha }), {
+			status: "FUERA_DE_ALCANCE",
+			reason: "REVISION_NO_ADMITIDA",
+		});
+	}
+	assert.deepEqual(
+		prepare({ ...input, headSha: input.baseSha, baseSha: input.headSha }),
+		{ status: "FUERA_DE_ALCANCE", reason: "REVISION_NO_ADMITIDA" },
+	);
+	write(".git/info/attributes", "score.ts -diff\n");
+	assert.deepEqual(prepare(input), {
+		status: "FUERA_DE_ALCANCE",
+		reason: "ATRIBUTOS_LOCALES_NO_ADMITIDOS",
+	});
+});
+test("T2: two checkouts keep the review packet stable across core.abbrev", (t) => {
+	const { dir, git, input, prepare } = fixture(t);
+	const otherRoot = mkdtempSync(join(tmpdir(), "simplifier-clone-"));
+	t.after(() => rmSync(otherRoot, { recursive: true, force: true }));
+	const other = join(otherRoot, "checkout");
+	execFileSync("git", ["clone", "-q", "--no-local", dir, other]);
+	git("config", "core.abbrev", "7");
+	execFileSync("git", ["-C", other, "config", "core.abbrev", "12"]);
+
+	const first = prepare(input);
+	const second = createReviewService(other).prepare(input);
+	assert.equal(first.status, "LISTO");
+	assert.equal(second.status, "LISTO");
+	t.diagnostic(
+		`diff SHA: ${first.manifest.diffSha256} / ${second.manifest.diffSha256}`,
+	);
+	assert.equal(first.diff, second.diff);
+	assert.equal(first.manifest.diffSha256, second.manifest.diffSha256);
+	assert.equal(
+		first.binding.expectedTaskAnchor,
+		second.binding.expectedTaskAnchor,
+	);
+	assert.match(first.diff, /^index [a-f0-9]{40}\.\.[a-f0-9]{40} /m);
+});
+test("T2: gitlink remains visible with ignoreSubmodules=all", (t) => {
+	const { write, git, input, prepare } = fixture(t);
+	git("config", "diff.ignoreSubmodules", "all");
+	git(
+		"update-index",
+		"--add",
+		"--cacheinfo",
+		"160000",
+		input.headSha,
+		"vendor",
+	);
+	write("file", "delta");
+	git("add", "file");
+	git(
+		"-c",
+		"user.name=Fixture",
+		"-c",
+		"user.email=fixture@example.invalid",
+		"commit",
+		"-qm",
+		"fixture",
+	);
+	assert.deepEqual(prepare({ ...input, headSha: git("rev-parse", "HEAD") }), {
+		status: "FUERA_DE_ALCANCE",
+		reason: "ARCHIVO_NO_ADMITIDO",
+	});
+});
+for (const [path, reason] of [
+	["binary", "ARCHIVO_NO_ADMITIDO"],
+	["link", "ARCHIVO_NO_ADMITIDO"],
+	["bad-name", "ARCHIVO_NO_ADMITIDO"],
+	["invalid-utf8", "ARCHIVO_NO_ADMITIDO"],
+	["src/[id].ts", "RUTA_NO_ADMITIDA"],
+	[" space", "RUTA_NO_ADMITIDA"],
+	["space ", "RUTA_NO_ADMITIDA"],
+	["large", "LIMITE_EXCEDIDO"],
+] as const) {
+	test(`T2/T3: ${path}`, (t) => {
+		const { dir, write, prepare, input, commit } = fixture(t);
+		mkdirSync(join(dir, "src"));
+		if (path === "bad-name") {
+			// APFS rejects non-UTF-8 names; put the same bytes directly in Git.
+			const git = (args: string[], input?: Buffer | string) =>
+				execFileSync("git", args, { cwd: dir, encoding: "utf8", input }).trim();
+			const blob = git(["hash-object", "-w", "--stdin"], "ok");
+			git(
+				["update-index", "-z", "--index-info"],
+				Buffer.concat([Buffer.from(`100644 ${blob}\t`), Buffer.from([255, 0])]),
+			);
+			const tree = git(["write-tree"]);
+			const headSha = git([
+				"-c",
+				"user.name=Fixture",
+				"-c",
+				"user.email=fixture@example.invalid",
+				"commit-tree",
+				tree,
+				"-p",
+				input.headSha,
+				"-m",
+				"invalid UTF-8 fixture",
+			]);
+			assert.deepEqual(prepare({ ...input, headSha }), {
+				status: "FUERA_DE_ALCANCE",
+				reason,
+			});
+			return;
+		}
+		if (path === "link") symlinkSync("score.ts", join(dir, path));
+		else if (path === "binary") write(path, "x\0y");
+		else if (path === "invalid-utf8") write(path, Buffer.from([255]));
+		else if (path === "large") write(path, "A".repeat(1024 * 1024 + 1));
+		else write(path, "ok");
+		assert.deepEqual(prepare({ ...input, headSha: commit() }), {
+			status: "FUERA_DE_ALCANCE",
+			reason,
+		});
+	});
+}
+test("T3: 16 vs 17, Unicode, text limits and strict schema", (t) => {
+	const { write, prepare, input, commit } = fixture(t);
+	for (let i = 0; i < 14; i++) write(`diseño${i}`, "si");
+	const ready = prepare({ ...input, headSha: commit() });
+	assert.equal(ready.status, "LISTO");
+	assert.equal(ready.manifest.changedPaths.length, 16);
+	assert.ok(ready.manifest.changedPaths.includes("diseño1"));
+	write("extra", "x");
+	const limit = { status: "FUERA_DE_ALCANCE", reason: "LIMITE_EXCEDIDO" };
+	assert.deepEqual(prepare({ ...input, headSha: commit() }), limit);
+	assert.deepEqual(prepare({ ...input, objective: "x".repeat(2001) }), limit);
+	for (const change of [
+		{ repo: "." },
+		{ headSha: "HEAD" },
+		{ invariants: [] },
+		{ rules: [false] },
+	])
+		assert.throws(() => prepare({ ...input, ...change }));
+});
+test("T4: canonical keys, different package vs stale report", (t) => {
+	const { packet, finalize } = fixture(t);
+	const { binding, manifest, observation } = packet;
+	const { contract } = binding;
+	const { task } = contract;
+	const reversed = Object.fromEntries(Object.entries(manifest).reverse());
+	assert.equal(
+		finalize({ ...packet, manifest: reversed }).status,
+		"SIN_PROPUESTAS",
+	);
+	for (const change of [
+		{ manifest: { ...manifest, rules: ["new"] } },
+		{ binding: { ...binding, expectedTaskAnchor: foreign } },
+		...[
+			{ goal: "change" },
+			{ scope: { ...task.scope, namespace: "other" } },
+		].map((edit) => ({
+			binding: {
+				...binding,
+				contract: { ...contract, task: { ...task, ...edit } },
+			},
+		})),
+	])
+		assert.deepEqual(finalize({ ...packet, ...change }), {
+			status: "OBSOLETO",
+			reason: "PAQUETE_DISTINTO",
+		});
+	assert.deepEqual(
+		finalize({
+			...packet,
+			observation: { ...observation, taskAnchor: foreign },
+		}),
+		{ status: "OBSOLETO", reason: "RECIBO_DISTINTO" },
+	);
+});
+test("T5: absence, termination, scope and separate runs", (t) => {
+	const { packet, finalize } = fixture(t);
+	const { observation, receipt } = packet;
+	for (const change of [
+		{ receipt: undefined },
+		{ observation: undefined },
+		{ expectedRunId: " x" },
+		{ receipt: { ...receipt, extra: true } },
+		{ observation: { ...observation, runId: "x " } },
+	]) {
+		assert.equal(
+			reviewFinalizeInput.safeParse({ ...packet, ...change }).success,
+			false,
+		);
+	}
+	for (const change of [
+		{ observation: null },
+		{ receipt: null },
+		...["FAILED", "CANCELLED", "UNKNOWN"].map((outcome) => ({
+			observation: { ...observation, outcome },
+		})),
+	]) {
+		assert.deepEqual(finalize({ ...packet, ...change }), {
+			status: "INCOMPLETO",
+			reason: "TERMINACION_NO_ACREDITADA",
+		});
+	}
+	for (const scopeStatus of ["fail", "unknown"])
+		assert.deepEqual(
+			finalize({ ...packet, observation: { ...observation, scopeStatus } }),
+			{ status: "INCOMPLETO", reason: "ALCANCE_NO_ACREDITADO" },
+		);
+	for (const change of [
+		{ expectedRunId: "run2" },
+		{ observation: { ...observation, runId: "run2" } },
+		{ observation: { ...observation, artifactRevision: foreign } },
+		...[
+			{ runId: "run2" },
+			{ diffSha256: foreign },
+			{ taskAnchor: foreign },
+		].map((edit) => ({ receipt: { ...receipt, ...edit } })),
+	]) {
+		assert.deepEqual(finalize({ ...packet, ...change }), {
+			status: "OBSOLETO",
+			reason: "RECIBO_DISTINTO",
+		});
+	}
+	// Force an inconclusive core assessment at the audit boundary, not a real host run.
+	const parse = auditInput.parse.bind(auditInput);
+	t.mock.method(auditInput, "parse", (value: unknown) => ({
+		...parse(value),
+		reports: [],
+	}));
+	assert.deepEqual(finalize(packet), {
+		status: "INCOMPLETO",
+		reason: "AUDITORIA_NO_CONCLUYENTE",
+		auditStatus: "needs_review",
+	});
+});
+test("T6: exact primary evidence on both sides, coverage and distinct proposals", (t) => {
+	const { packet, finalize, diff } = fixture(t);
+	const { receipt, observation } = packet;
+	assert.match(diff, /^\+ {2}if \(x\) return 1;$/m);
+	assert.match(diff, /^- {2}return 0;$/m);
+	const findings = [
+		proposal,
+		{ ...proposal, proposal: "second" },
+		{ ...proposal, side: "BASE", quote: "  return 0;" },
+	];
+	assert.deepEqual(finalize({ ...packet, receipt: { ...receipt, findings } }), {
+		status: "CON_PROPUESTAS",
+		findings,
+		auditStatus: "reported_pass",
+	});
+	assert.deepEqual(finalize(packet), {
+		status: "SIN_PROPUESTAS",
+		findings: [],
+		auditStatus: "reported_pass",
+	});
+	for (const reviewedPaths of [
+		["score.ts"],
+		["score.ts", "score.ts"],
+		[...receipt.reviewedPaths, "extra"],
+	]) {
+		assert.deepEqual(
+			finalize({ ...packet, receipt: { ...receipt, reviewedPaths } }),
+			{ status: "INCOMPLETO", reason: "COBERTURA_INVALIDA" },
+		);
+	}
+	for (const change of [
+		{ quote: proposal.quote.trim() },
+		{ line: 400 },
+		{ path: "foreign" },
+		{ side: "BASE" },
+	]) {
+		assert.deepEqual(
+			finalize({
+				...packet,
+				receipt: { ...receipt, findings: [{ ...proposal, ...change }] },
+			}),
+			{ status: "INCOMPLETO", reason: "EVIDENCIA_INVALIDA" },
+		);
+	}
+	assert.deepEqual(
+		finalize({
+			...packet,
+			observation: { ...observation, scopeStatus: "fail" },
+			receipt: {
+				...receipt,
+				findings: [
+					{ ...proposal, line: 1, quote: "function score(x: boolean) {" },
+				],
+			},
+		}),
+		{ status: "INCOMPLETO", reason: "ALCANCE_NO_ACREDITADO" },
+	);
+});
+test("T6: unavailable objects, even with empty findings for missing commit", (t) => {
+	const { packet, finalize, dir, git, prepare, input } = fixture(t);
+	function hide(oid: string) {
+		const file = join(dir, ".git", "objects", oid.slice(0, 2), oid.slice(2));
+		renameSync(file, `${file}.away`);
+	}
+	const missing = { status: "ERROR", reason: "OBJETO_NO_DISPONIBLE" };
+	hide(git("rev-parse", "HEAD:score.ts"));
+	assert.deepEqual(prepare(input), missing);
+	assert.deepEqual(
+		finalize({
+			...packet,
+			receipt: { ...packet.receipt, findings: [proposal] },
+		}),
+		missing,
+	);
+	hide(input.baseSha);
+	assert.deepEqual(finalize(packet), missing);
+});
