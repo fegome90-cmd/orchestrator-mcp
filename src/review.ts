@@ -402,6 +402,10 @@ function prepare(root: string, input: z.infer<typeof reviewPrepareInput>) {
 		git([...diffArgs, "--raw", "-z", "--no-abbrev", ...range]),
 	);
 	const bytes = git([
+		"-c",
+		"core.quotePath=true",
+		"-c",
+		"diff.suppressBlankEmpty=false",
 		...diffArgs,
 		"--full-index",
 		"--no-indent-heuristic",

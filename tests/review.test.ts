@@ -154,29 +154,51 @@ test("T2: pinned bytes, inherited diff settings and local attributes", (t) => {
 		reason: "ATRIBUTOS_LOCALES_NO_ADMITIDOS",
 	});
 });
-test("T2: two checkouts keep the review packet stable across core.abbrev", (t) => {
-	const { dir, git, input, prepare } = fixture(t);
+test("T2: two checkouts keep the review packet stable across local Git formatting", async (t) => {
+	const { dir, git, write, commit, input, prepare } = fixture(t);
+	write("café.ts", "export const label = 'café';\n\nexport const score = 1;\n");
+	const baseSha = commit();
+	write("café.ts", "export const label = 'café';\n\nexport const score = 2;\n");
+	const headSha = commit();
+	const reviewInput = { ...input, baseSha, headSha };
+
 	const otherRoot = mkdtempSync(join(tmpdir(), "simplifier-clone-"));
 	t.after(() => rmSync(otherRoot, { recursive: true, force: true }));
 	const other = join(otherRoot, "checkout");
 	execFileSync("git", ["clone", "-q", "--no-local", dir, other]);
 	git("config", "core.abbrev", "7");
-	execFileSync("git", ["-C", other, "config", "core.abbrev", "12"]);
+	git("config", "core.quotePath", "true");
+	git("config", "diff.suppressBlankEmpty", "false");
 
-	const first = prepare(input);
-	const second = createReviewService(other).prepare(input);
+	const first = prepare(reviewInput);
 	assert.equal(first.status, "LISTO");
-	assert.equal(second.status, "LISTO");
-	t.diagnostic(
-		`diff SHA: ${first.manifest.diffSha256} / ${second.manifest.diffSha256}`,
-	);
-	assert.equal(first.diff, second.diff);
-	assert.equal(first.manifest.diffSha256, second.manifest.diffSha256);
-	assert.equal(
-		first.binding.expectedTaskAnchor,
-		second.binding.expectedTaskAnchor,
-	);
+	assert.deepEqual(first.manifest.changedPaths, ["café.ts"]);
 	assert.match(first.diff, /^index [a-f0-9]{40}\.\.[a-f0-9]{40} /m);
+
+	for (const [name, abbrev, quotePath, blankEmpty] of [
+		["core.abbrev", "12", "true", "false"],
+		["core.quotePath", "7", "false", "false"],
+		["diff.suppressBlankEmpty", "7", "true", "true"],
+		["combined", "12", "false", "true"],
+	] as const) {
+		await t.test(name, () => {
+			for (const [key, value] of [
+				["core.abbrev", abbrev],
+				["core.quotePath", quotePath],
+				["diff.suppressBlankEmpty", blankEmpty],
+			]) {
+				execFileSync("git", ["-C", other, "config", key, value]);
+			}
+			const second = createReviewService(other).prepare(reviewInput);
+			assert.equal(second.status, "LISTO");
+			assert.equal(second.diff, first.diff);
+			assert.equal(second.manifest.diffSha256, first.manifest.diffSha256);
+			assert.equal(
+				second.binding.expectedTaskAnchor,
+				first.binding.expectedTaskAnchor,
+			);
+		});
+	}
 });
 test("T2: gitlink remains visible with ignoreSubmodules=all", (t) => {
 	const { write, git, input, prepare } = fixture(t);
