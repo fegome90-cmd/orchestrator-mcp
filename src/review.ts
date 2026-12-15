@@ -239,8 +239,7 @@ function validPath(path: string) {
 		path.trim() === path &&
 		!hasControlChar(path) &&
 		!/^(?:~|[a-zA-Z]:)/.test(path) &&
-		!/[\r\n\\*?[\]]/.test(path) &&
-		!path.includes("\0") &&
+		!/[\\*?[\]]/.test(path) &&
 		path
 			.split("/")
 			.every((part) => part !== "" && part !== "." && part !== "..")
@@ -476,7 +475,7 @@ function evidence(
 ) {
 	const { git } = gitReader(root, m.headSha);
 	checkCommits(git, m.baseSha, m.headSha, true);
-	const blobs = new Map<string, string[] | null>();
+	const blobs = new Map<string, string[]>();
 	for (const f of findings) {
 		if (!m.changedPaths.includes(f.path)) return false;
 		const commit = f.side === "BASE" ? m.baseSha : m.headSha;
@@ -487,28 +486,18 @@ function evidence(
 				["--literal-pathspecs", "ls-tree", "-z", commit, "--", f.path],
 				"OBJETO_NO_DISPONIBLE",
 			);
-			if (!entry.length) {
-				blobs.set(key, null);
-				return false;
-			}
+			if (!entry.length) return false;
 			const oid = /^100(?:644|755) blob ([a-f0-9]{40})\t/.exec(
 				decode(entry),
 			)?.[1];
-			if (!oid) {
-				blobs.set(key, null);
-				return false;
-			}
+			if (!oid) return false;
 			const blob = decode(
 				git(["cat-file", "blob", oid], "OBJETO_NO_DISPONIBLE"),
 			);
-			if (blob.includes("\0")) {
-				blobs.set(key, null);
-				return false;
-			}
+			if (blob.includes("\0")) return false;
 			lines = blob.split("\n");
 			blobs.set(key, lines);
 		}
-		if (lines === null) return false;
 		const line = lines[f.line - 1];
 		if (
 			line === undefined ||

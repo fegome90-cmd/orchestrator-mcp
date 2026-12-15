@@ -14,6 +14,8 @@ import { join } from "node:path";
 import { type TestContext, test } from "node:test";
 import {
 	auditInput,
+	delegate,
+	delegateInput,
 	fragment,
 	plan,
 	planInput,
@@ -560,9 +562,17 @@ test("T3/hardening: Zod bounds on review inputs, manifest and receipt", (t) => {
 	]) {
 		assert.equal(reviewFinalizeInput.safeParse(badFinalize).success, false);
 	}
-	assert.equal(
-		new TaskAnchorMismatchError().message,
-		"Task contract does not match supplied anchor",
+	assert.throws(
+		() =>
+			delegate(
+				delegateInput.parse({
+					...packet.binding,
+					expectedTaskAnchor: foreign,
+				}),
+			),
+		(error: unknown) =>
+			error instanceof TaskAnchorMismatchError &&
+			error.message === "Task contract does not match supplied anchor",
 	);
 });
 test("T6/hardening: context-line boundary relies on scopeStatus and rejects NUL blobs", (t) => {
