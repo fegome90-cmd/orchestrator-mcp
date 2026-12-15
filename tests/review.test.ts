@@ -59,6 +59,7 @@ function fixture(t: TestContext) {
 	const git = (...args: string[]) =>
 		execFileSync("git", args, { cwd: dir, env, encoding: "utf8" }).trim();
 	git("init", "-q", "--template=", "--object-format=sha1");
+	mkdirSync(join(dir, ".git", "info"), { recursive: true });
 	const write = (path: string, data: string | Buffer) =>
 		writeFileSync(join(dir, path), data);
 	function commit() {

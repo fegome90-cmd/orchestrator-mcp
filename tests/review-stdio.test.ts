@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { before, test } from "node:test";
@@ -204,6 +204,7 @@ test("T1/T7: restart same stdio binary after moving HEAD, no re-diff", async (t)
 	const git = (...args: string[]) =>
 		execFileSync("git", args, { cwd: dir, env, encoding: "utf8" }).trim();
 	git("init", "-q", "--template=", "--object-format=sha1");
+	mkdirSync(join(dir, ".git", "info"), { recursive: true });
 	function commit(value: string) {
 		writeFileSync(join(dir, "score.ts"), value);
 		git("add", "score.ts");
