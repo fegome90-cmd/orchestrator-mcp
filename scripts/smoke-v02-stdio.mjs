@@ -114,19 +114,13 @@ function send(message) {
 	child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
 }
 
-async function readEnvelope() {
-	const line = await lines.next();
-	if (timedOut) {
-		assert.fail(`Timed out after ${timeoutMs}ms waiting for stdio response`);
-	}
-	assertHealthy();
-	assert.ok(!line.done, "Stdio closed before response");
+function parseEnvelope(rawLine) {
 	let envelope;
 	try {
-		envelope = JSON.parse(line.value);
+		envelope = JSON.parse(rawLine);
 	} catch (error) {
 		throw new Error(
-			`Invalid JSON-RPC line from server: ${JSON.stringify(line.value)}`,
+			`Invalid JSON-RPC line from server: ${JSON.stringify(rawLine)}`,
 			{ cause: error },
 		);
 	}
@@ -135,9 +129,30 @@ async function readEnvelope() {
 			typeof envelope === "object" &&
 			!Array.isArray(envelope) &&
 			envelope.jsonrpc === "2.0",
-		`Malformed JSON-RPC envelope from server: ${JSON.stringify(line.value)}`,
+		`Malformed JSON-RPC envelope from server: ${JSON.stringify(rawLine)}`,
 	);
 	return envelope;
+}
+
+function isNotification(envelope) {
+	if (envelope.id === undefined && typeof envelope.method === "string") {
+		assert.ok(
+			!("result" in envelope) && !("error" in envelope),
+			`Notification carries response fields: ${JSON.stringify(envelope)}`,
+		);
+		return true;
+	}
+	return false;
+}
+
+async function readEnvelope() {
+	const line = await lines.next();
+	if (timedOut) {
+		assert.fail(`Timed out after ${timeoutMs}ms waiting for stdio response`);
+	}
+	assertHealthy();
+	assert.ok(!line.done, "Stdio closed before response");
+	return parseEnvelope(line.value);
 }
 
 async function request(method, params) {
@@ -146,7 +161,7 @@ async function request(method, params) {
 	for (;;) {
 		const envelope = await readEnvelope();
 		assertHealthy();
-		if (envelope.id === undefined && typeof envelope.method === "string") {
+		if (isNotification(envelope)) {
 			continue;
 		}
 		assert.equal(
@@ -318,17 +333,39 @@ try {
 	checks.push("correct/proposed");
 
 	assertHealthy();
-	closeOutput();
-	child.stdout.resume();
 	if (!child.stdin.destroyed) child.stdin.end();
 
 	let shutdownTimedOut = false;
 	let shutdownTimer;
+	let shutdownStdoutError;
+	let abortShutdownWait;
+	const shutdownAborted = new Promise((resolve) => {
+		abortShutdownWait = resolve;
+	});
+	const drainStdout = (async () => {
+		try {
+			for (;;) {
+				const next = await lines.next();
+				if (next.done || shutdownTimedOut) break;
+				const envelope = parseEnvelope(next.value);
+				assert.ok(
+					isNotification(envelope),
+					`Unexpected JSON-RPC envelope during shutdown: ${JSON.stringify(envelope)}`,
+				);
+			}
+		} catch (error) {
+			shutdownStdoutError = error;
+			abortShutdownWait();
+		}
+	})();
+
 	await Promise.race([
-		closed,
+		Promise.all([drainStdout, closed]),
+		shutdownAborted,
 		new Promise((resolve) => {
 			shutdownTimer = setTimeout(() => {
 				shutdownTimedOut = true;
+				closeOutput();
 				resolve();
 			}, shutdownTimeoutMs);
 			shutdownTimer.unref?.();
@@ -336,6 +373,7 @@ try {
 	]);
 	clearTimeout(shutdownTimer);
 
+	if (shutdownStdoutError) throw shutdownStdoutError;
 	if (shutdownTimedOut) {
 		throw new Error(
 			`Timed out after ${shutdownTimeoutMs}ms waiting for clean server exit after stdin EOF`,
