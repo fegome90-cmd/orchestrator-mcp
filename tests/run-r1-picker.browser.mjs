@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
 const widths = [320, 390, 728];
-const caseIds = ["a:different", "a:same", "d:different", "d:same"];
+const caseIds = ["ceiling:cascade", "channel:native", "d:different", "d:same", "impl:different", "impl:same", "policies:r1", "worker:dynamic"];
 const reportPrefix = "R1 picker regression: ";
 const timeout = 10_000;
 
