@@ -30,8 +30,11 @@ const shutdownTimeoutMs = 3000;
 const maxStderrBytes = 16 * 1024;
 const checks = [];
 
+const childEnv = { ...process.env };
+delete childEnv.ORCHESTRATOR_REVIEW_REPO;
 const child = spawn(process.execPath, [entrypoint], {
 	stdio: ["pipe", "pipe", "pipe"],
+	env: childEnv,
 });
 let stderr = "";
 let stderrBytes = 0;
