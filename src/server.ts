@@ -54,7 +54,7 @@ export function createServer() {
 		"delegate",
 		{
 			description:
-				"Package an assignment from the original task contract retained by the host. expectedTaskAnchor is optional for packaging (without it anchorStatus is not_provided) and required to verify against the original anchor. The optional worker is a label for a choice already made by the host. No dispatch or model selection.",
+				"Package an assignment from the original task contract retained by the host. expectedTaskAnchor is optional for packaging (without it anchorStatus is not_provided, and supplying worker still allows assignmentStatus assigned which is not anchor-verified) and required to verify against the original anchor. The optional worker is a label for a choice already made by the host. reportFields are worker-facing prose sections that the host maps to structured audit reports; the host supplies sourceId, sourceKind, taskAnchor, criterionId and artifactRevision, and validates reference. Workers never self-declare host_observation. No dispatch or model selection.",
 			inputSchema: delegateInput,
 			annotations,
 		},
@@ -64,7 +64,7 @@ export function createServer() {
 		"audit",
 		{
 			description:
-				"Assess evidence by original task anchor, criterion and expected artifact revision. Preserve stale and conflicting claims and relevant inconclusive host reports. Without the original anchor, return needs_review. A current worker_report with a reference can support reported_pass, not independent verification.",
+				"Assess evidence by original task anchor, criterion and expected artifact revision. Preserve stale and conflicting claims and relevant inconclusive host reports. Without the original anchor, top-level status needs_review and anchorStatus not_provided govern acceptance even if per-criterion assessments show reported_pass against the supplied contract. A current worker_report with a reference can support reported_pass, not independent verification.",
 			inputSchema: auditInput,
 			annotations,
 		},
@@ -74,7 +74,7 @@ export function createServer() {
 		"correct",
 		{
 			description:
-				"Propose evidence collection, repair and recheck, or escalation without executing anything. Pass the same complete reports and expectedRevisions as for audit, including contradictory claims. No actions without the original task anchor. A repair requires a current host_observation failure with a reference and history for the same criterion and anchor with a matching evidenceReference. The host enforces the per-criterion repair budget.",
+				"Propose evidence collection, repair and recheck, or escalation without executing anything. Pass the same complete reports and expectedRevisions as for audit, including contradictory claims. No actions without the original task anchor. A repair requires a current host_observation failure with a reference and history for the same criterion and anchor with a matching evidenceReference. The tool computes replan_or_escalate with repair_budget_exhausted from host-supplied maxRepairs and repairsExecuted; the host validates those inputs and enforces the actual per-criterion repair budget.",
 			inputSchema: correctInput,
 			annotations,
 		},

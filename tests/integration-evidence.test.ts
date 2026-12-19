@@ -120,6 +120,43 @@ test("integration evidence is bound to the candidate, not to passing lanes", {
 			(await audit(repaired, [failed, hostReport(repaired, "pass")])).status,
 			"reported_pass",
 		);
+		const correct = (args: Record<string, unknown>) =>
+			call("correct", {
+				contract: {
+					...original,
+					contractRevision: planned.contractRevision,
+					task: integration,
+				},
+				expectedTaskAnchor: anchor(integration.id),
+				expectedRevisions: [
+					{ criterionId: "contract", artifactRevision: candidate },
+				],
+				reports: [...workerReports, failed],
+				...args,
+			});
+		const repair = await correct({
+			history: [
+				{
+					criterionId: "contract",
+					taskAnchor: anchor(integration.id),
+					repairsExecuted: 0,
+					current: {
+						failureKey: "integration-regression",
+						strategyKey: "fix-1",
+						evidenceReference: "consumer-candidate.log",
+					},
+				},
+			],
+		});
+		assert.equal(repair.status, "proposed");
+		assert.equal(repair.actions[0].action, "repair_then_recheck");
+		assert.equal(repair.actions[0].reason, "first_repair");
+		assert.deepEqual(repair.recheckCriterionIds, ["contract"]);
+		const escalated = await correct({ history: [], maxRepairs: 0 });
+		assert.equal(escalated.status, "replan_or_escalate");
+		assert.equal(escalated.actions[0].action, "replan_or_escalate");
+		assert.equal(escalated.actions[0].reason, "repair_budget_exhausted");
+		assert.deepEqual(escalated.recheckCriterionIds, []);
 	} finally {
 		await client.close();
 	}
