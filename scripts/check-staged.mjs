@@ -34,7 +34,8 @@ function stagedFiles() {
 	const diff = git([
 		"diff", "--cached", "--raw", "-z", "--no-abbrev", "--no-renames", "--no-ext-diff",
 		"--no-textconv", "--ignore-submodules=none", "--diff-filter=AMT", "--",
-		":(top,glob)src/**/*.ts", ":(top,glob)tests/**/*.ts",
+		":(top,glob)src/**/*.ts", ":(top,glob)tests/**/*.ts", ":(top,glob)examples/tdd/*.mjs",
+		":(top,glob)tests/tdd-helper.test.mjs",
 	]);
 	const records = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(diff).split("\0");
 	const files = [];

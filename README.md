@@ -185,6 +185,8 @@ npm test
 
 Requires Node.js >= 22 (and Git >= 2.45.0 for `--no-lazy-fetch` in the review tools and test suite). CI runs `check` and `npm test` on Node.js 22 (and `chromium` UI regression tests on PRs via `npm run test:browser`). See [examples/t3/README.md](examples/t3/README.md) for the portable T3 selector example and the [Spanish technical reference](README.es.md) for development conventions, optional pre-commit setup, and PR/worktree guidance.
 
+For host-side TDD evidence profiles (`minimal` and `strict_tdd`), see [docs/tdd-evidence-profile.md](docs/tdd-evidence-profile.md) and the helper [examples/tdd/tdd-evidence.mjs](examples/tdd/tdd-evidence.mjs). The helper has zero npm dependencies and requires Node.js 22+ and `git` in `PATH` for the revision helpers.
+
 ## License
 
 [MIT](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk)
