@@ -12,6 +12,7 @@
 
 - [ ] `npm run check`
 - [ ] `npm test`
+- [ ] Evidencia RED→GREEN (cambios de lógica / perfil `strict_tdd`): comando RED previo, `artifactRevision` verificada (`host_observation`) y comandos ejecutados, o N/A con motivo.
 
 ## Antes de pedir revisión
 

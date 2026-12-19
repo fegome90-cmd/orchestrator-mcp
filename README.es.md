@@ -93,19 +93,21 @@ Límites clave (consulta `tools/list` y los esquemas Zod para restricciones exac
 ## Calidad y CI
 
 - `npm run lint`: comprueba lint sin modificar archivos.
-- `npm run format`: aplica formato a `src` y `tests`.
+- `npm run format`: aplica formato a `src`, `tests` y `examples/tdd`.
 - `npm run typecheck`: comprueba tipos sin emitir archivos.
 - `npm run check`: comprueba lint, formato, orden de imports y tipos.
-- `npm test`: compila (`npm run build`) y ejecuta la suite en `dist/tests/*.test.js` junto con `tests/pre-commit.test.mjs`.
+- `npm test`: compila (`npm run build`) y ejecuta la suite en `dist/tests/*.test.js` junto con `tests/pre-commit.test.mjs` y `tests/tdd-helper.test.mjs`.
 - `npm run test:browser`: ejecuta la regresión UI en Chromium headless sobre Playwright (`examples/t3/r1-picker.html`). Consulta también [examples/t3/README.md](examples/t3/README.md).
 
 Usamos Biome 2.6.10, con configuración adaptada del addon de Better-T-Stack 3.49.4. No se incorporaron el servidor web, los servicios ni los hooks de la plantilla.
 
 GitHub Actions ejecuta en Node.js 22 el job `check` (`npm ci`, `npm run check` y `npm test`) para PRs y pushes a `main`, y en PRs el job `chromium` (Playwright + `npm run test:browser`). El job `check` es el contexto requerido en la protección de `main`; no lo renombres. La protección se gestiona en GitHub ([reglas de ramas protegidas](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)), no en el workflow. CI no instala hooks ni despliega.
 
+Para trabajar con perfiles de evidencia TDD (`minimal` y `strict_tdd`) desde el host sobre `plan`, `delegate`, `audit` y `correct` sin modificar el servidor MCP, consulta [docs/tdd-evidence-profile.md](docs/tdd-evidence-profile.md) y [examples/tdd/tdd-evidence.mjs](examples/tdd/tdd-evidence.mjs), un helper sin dependencias npm (requiere Node.js 22+ y `git` en `PATH`).
+
 ### Pre-commit opcional (Lefthook 2.2.2)
 
-Desde la raíz del worktree, ejecuta `npm ci` y, para probar sin instalar un hook, `node scripts/check-staged.mjs`. Biome comprueba lint, formato e imports de los `.ts` añadidos o modificados bajo `src/` y `tests/`. Usa los blobs del índice en una copia temporal privada y la configuración local de `biome.json`; no modifica archivos del worktree ni el índice, no hace stash ni descarga herramientas. No comprueba tipos ni sustituye a CI. Si falla, revisa las rutas indicadas y usa `npm run check` para ver el diagnóstico de Biome sobre tu copia de trabajo. Si hay staging parcial, recuerda que la copia de trabajo puede diferir del índice.
+Desde la raíz del worktree, ejecuta `npm ci` y, para probar sin instalar un hook, `node scripts/check-staged.mjs`. Biome comprueba lint, formato e imports de los `.ts` añadidos o modificados bajo `src/` y `tests/`, además de `examples/tdd/*.mjs` y `tests/tdd-helper.test.mjs`. Usa los blobs del índice en una copia temporal privada y la configuración local de `biome.json`; no modifica archivos del worktree ni el índice, no hace stash ni descarga herramientas. No comprueba tipos ni sustituye a CI. Si falla, revisa las rutas indicadas y usa `npm run check` para ver el diagnóstico de Biome sobre tu copia de trabajo. Si hay staging parcial, recuerda que la copia de trabajo puede diferir del índice.
 
 Si quieres activar el hook, descarga el binario de tu plataforma de la [release de Lefthook v2.2.2](https://github.com/evilmartians/lefthook/releases/tag/v2.2.2) y `lefthook_checksums.txt` de la misma release. Antes de ejecutar el binario, verifica su SHA-256 contra la entrada exacta del archivo (por ejemplo, `shasum -a 256 lefthook_2.2.2_MacOS_arm64` en macOS ARM64). Coloca el binario verificado como `lefthook` (o `lefthook.exe`) en un directorio de tu `PATH`. No hay dependencia npm de Lefthook ni `postinstall`. `min_version` solo fija el mínimo; el lanzador del hook exige exactamente `2.2.2`.
 
