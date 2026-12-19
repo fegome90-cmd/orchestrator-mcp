@@ -521,6 +521,7 @@ export function computeRedRevision({
 		runGit(repoRootReal, [
 			"diff",
 			"--no-renames",
+			"--ignore-submodules=none",
 			"--name-only",
 			"-z",
 			baseRef,
@@ -531,6 +532,7 @@ export function computeRedRevision({
 			"diff",
 			"--cached",
 			"--no-renames",
+			"--ignore-submodules=none",
 			"--name-only",
 			"-z",
 			baseRef,
@@ -730,6 +732,7 @@ export function computeCandidateRevision({
 			"--porcelain=v1",
 			"-z",
 			"--untracked-files=all",
+			"--ignore-submodules=none",
 		]),
 	);
 	if (mode === "head") {

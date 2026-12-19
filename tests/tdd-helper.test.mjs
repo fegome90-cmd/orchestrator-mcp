@@ -1460,7 +1460,7 @@ test("candidate revision parses porcelain y-column renames and validates ls-file
 		'  *"ls-files -s -z"*)',
 		'    cat "$FAKE_LS_FILES_FILE"',
 		"    ;;",
-		'  *"status --porcelain=v1 -z --untracked-files=all"*)',
+		'  *"status --porcelain=v1 -z --untracked-files=all --ignore-submodules=none"*)',
 		'    cat "$FAKE_STATUS_FILE"',
 		"    ;;",
 		"  *)",
@@ -1570,4 +1570,74 @@ test("CLI red-revision rejects empty comma-separated test path segments", (t) =>
 	assert.equal(emptyValue.status, 1);
 	assert.equal(emptyValue.stdout, "");
 	assert.match(emptyValue.stderr, /Invalid path/i);
+});
+
+test("computeRedRevision and computeCandidateRevision detect dirty and untracked ignored submodules", (t) => {
+	const subRepo = createRepo(t);
+	subRepo.write("lib.ts", "export const v = 1;\n");
+	subRepo.commitAll("sub init");
+
+	const superRepo = createRepo(t);
+	superRepo.write("src/a.ts", "export const a = 1;\n");
+	superRepo.write("tests/a.test.ts", "test('a', () => {});\n");
+	superRepo.commitAll("super init");
+	superRepo.git([
+		"-c",
+		"protocol.file.allow=always",
+		"submodule",
+		"add",
+		"--quiet",
+		subRepo.cwd,
+		"deps/sub",
+	]);
+	superRepo.commitAll("add submodule");
+	superRepo.git(["config", "submodule.deps/sub.ignore", "all"]);
+
+	assert.match(
+		computeCandidateRevision({ cwd: superRepo.cwd, mode: "head" })
+			.artifactRevision,
+		/^candidate:head:/,
+	);
+	assert.match(
+		computeCandidateRevision({ cwd: superRepo.cwd, mode: "staged" })
+			.artifactRevision,
+		/^candidate:staged:/,
+	);
+
+	superRepo.write("deps/sub/lib.ts", "export const v = 2;\n");
+	assert.throws(
+		() => computeCandidateRevision({ cwd: superRepo.cwd, mode: "head" }),
+		/dirty outside odd\/tasks.*deps\/sub/i,
+	);
+	assert.throws(
+		() => computeCandidateRevision({ cwd: superRepo.cwd, mode: "staged" }),
+		/outside odd\/tasks.*deps\/sub/i,
+	);
+	assert.throws(
+		() =>
+			computeRedRevision({
+				cwd: superRepo.cwd,
+				testPaths: ["tests/a.test.ts"],
+			}),
+		/Dirty non-test files.*deps\/sub/i,
+	);
+
+	superRepo.write("deps/sub/lib.ts", "export const v = 1;\n");
+	superRepo.write("deps/sub/untracked.ts", "export const extra = 1;\n");
+	assert.throws(
+		() => computeCandidateRevision({ cwd: superRepo.cwd, mode: "head" }),
+		/dirty outside odd\/tasks.*deps\/sub/i,
+	);
+	assert.throws(
+		() => computeCandidateRevision({ cwd: superRepo.cwd, mode: "staged" }),
+		/outside odd\/tasks.*deps\/sub/i,
+	);
+	assert.throws(
+		() =>
+			computeRedRevision({
+				cwd: superRepo.cwd,
+				testPaths: ["tests/a.test.ts"],
+			}),
+		/Dirty non-test files.*deps\/sub/i,
+	);
 });
