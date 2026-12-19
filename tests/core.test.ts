@@ -76,6 +76,34 @@ test("canonical revision independent of task order, criterion order and lexical 
 		p([{ ...a, constraints: ["Commit"] }, b]).contractRevision,
 	);
 });
+test("H5: plan binds constraints order and duplicates into revision and anchors", () => {
+	const ordered = p([{ ...t("a"), constraints: ["a", "b"] }]);
+	const reordered = p([{ ...t("a"), constraints: ["b", "a"] }]);
+	const duplicated = p([{ ...t("a"), constraints: ["a", "a"] }]);
+	const single = p([{ ...t("a"), constraints: ["a"] }]);
+	assert.notEqual(ordered.contractRevision, reordered.contractRevision);
+	assert.notEqual(
+		ordered.taskAnchors[0].anchor,
+		reordered.taskAnchors[0].anchor,
+	);
+	assert.notEqual(duplicated.contractRevision, single.contractRevision);
+	assert.notEqual(
+		duplicated.taskAnchors[0].anchor,
+		single.taskAnchors[0].anchor,
+	);
+	const delegated = delegate(
+		delegateInput.parse({
+			contract: {
+				workId: "work",
+				objective: "Ship",
+				contractRevision: duplicated.contractRevision,
+				task: { ...t("a"), constraints: ["a", "a"] },
+			},
+			expectedTaskAnchor: duplicated.taskAnchors[0].anchor,
+		}),
+	);
+	assert.deepEqual(delegated.constraints, ["a", "a"]);
+});
 test("same-wave conflict and parent-child overlap", () => {
 	const r = p([
 		t("a", [], declared(["src"])),
@@ -173,6 +201,24 @@ test("missing anchor and worker are explicit", () => {
 	const r = delegate(delegateInput.parse({ contract }));
 	assert.equal(r.assignmentStatus, "unassigned");
 	assert.equal(r.anchorStatus, "not_provided");
+});
+test("H1: supplied worker with omitted anchor is assigned but unanchored", () => {
+	const { contract, expectedTaskAnchor } = bind();
+	const r = delegate(delegateInput.parse({ contract, worker: "Codex" }));
+	assert.equal(r.assignmentStatus, "assigned");
+	assert.equal(r.anchorStatus, "not_provided");
+	assert.equal(r.taskAnchor, expectedTaskAnchor);
+	assert.throws(
+		() =>
+			delegate(
+				delegateInput.parse({
+					contract,
+					worker: "Codex",
+					expectedTaskAnchor: "0".repeat(64),
+				}),
+			),
+		/Task contract does not match supplied anchor/,
+	);
 });
 test("substituting original criterion, scope, goal, restrictions, revision or work ID rejected", () => {
 	const b = bind();
@@ -354,6 +400,35 @@ test("a reference and matching declared revision remain a reported claim, never 
 	assert.equal(unanchored.anchorStatus, "not_provided");
 	assert.equal(unanchored.status, "needs_review");
 });
+test("H3: unanchored audit with reported pass remains needs_review", () => {
+	const x = audit(
+		auditInput.parse({
+			contract: b.contract,
+			reports: [reported()],
+			expectedRevisions: revisions,
+		}),
+	);
+	assert.equal(x.anchorStatus, "not_provided");
+	assert.equal(x.assessments[0].state, "reported_pass");
+	assert.equal(
+		x.assessments[0].evidence[0].applicability,
+		"matches_supplied_revision",
+	);
+	assert.equal(x.status, "needs_review");
+	const unanchored = correct(
+		correctInput.parse({
+			contract: b.contract,
+			reports: [observation()],
+			expectedRevisions: revisions,
+			history: [h()],
+		}),
+	);
+	assert.equal(unanchored.anchorStatus, "not_provided");
+	assert.equal(unanchored.status, "needs_review");
+	assert.deepEqual(unanchored.actions, []);
+	assert.deepEqual(unanchored.recheckCriterionIds, []);
+	assert.match(unanchored.note, /anchor/i);
+});
 test("stale task anchors and artifact revisions are retained", () => {
 	const x = a([
 		reported({ artifactRevision: "r1" }),
@@ -518,6 +593,50 @@ test("a new reported strategy may use second repair, but budget is terminal", ()
 		r([observation()], [], 0).actions[0].reason,
 		"repair_budget_exhausted",
 	);
+});
+test("H4: no progress with changed failure but same strategy escalates", () => {
+	const x = r(
+		[observation()],
+		[
+			h({
+				repairsExecuted: 1,
+				previous,
+				current: {
+					failureKey: "different-failure",
+					strategyKey: "fix-1",
+					evidenceReference: "test.log",
+				},
+			}),
+		],
+	);
+	assert.equal(x.status, "replan_or_escalate");
+	assert.equal(x.actions[0].action, "replan_or_escalate");
+	assert.equal(x.actions[0].reason, "no_progress_same_strategy");
+	assert.deepEqual(x.recheckCriterionIds, []);
+});
+test("H4: zero repair budget does not mask conflict or missing host evidence", () => {
+	const conflict = r([reported(), observation()], [], 0);
+	assert.equal(conflict.status, "needs_review");
+	assert.equal(conflict.actions[0].action, "collect_or_verify_evidence");
+	assert.equal(conflict.actions[0].reason, "conflict");
+	const missingReference = r([observation({ reference: undefined })], [], 0);
+	assert.equal(missingReference.status, "needs_review");
+	assert.equal(
+		missingReference.actions[0].action,
+		"collect_or_verify_evidence",
+	);
+	assert.equal(missingReference.actions[0].reason, "host_observation_required");
+	const workerOnly = r([reported({ status: "fail" })], [], 0);
+	assert.equal(workerOnly.actions[0].action, "collect_or_verify_evidence");
+	assert.equal(workerOnly.actions[0].reason, "host_observation_required");
+	assert.equal(workerOnly.status, "needs_review");
+	const noCurrentRef = r(
+		[observation()],
+		[h({ current: { failureKey: "regression", strategyKey: "fix-1" } })],
+		0,
+	);
+	assert.equal(noCurrentRef.status, "replan_or_escalate");
+	assert.equal(noCurrentRef.actions[0].reason, "repair_budget_exhausted");
 });
 test("prior outcome unknown does not allow another repair; reported progress may", () => {
 	assert.equal(

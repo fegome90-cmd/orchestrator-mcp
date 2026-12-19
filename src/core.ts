@@ -38,7 +38,9 @@ export const task = z
 			),
 		constraints: list
 			.default([])
-			.describe("Limits the host expects the worker to respect."),
+			.describe(
+				"Limits the host expects the worker to respect. Input order and duplicates are preserved after input trimming and affect contractRevision and task anchors.",
+			),
 		acceptance: z
 			.array(criterion)
 			.min(1)
