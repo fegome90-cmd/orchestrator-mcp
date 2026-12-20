@@ -223,6 +223,7 @@ test("v0.2: four tools share identity and reconcile evidence over real stdio", {
 			},
 		});
 		assert.equal(conflicting.isError, true);
+		assert.equal(conflicting.content.length, 1);
 		const conflictDetail = conflicting.content[0];
 		assert.ok(conflictDetail?.type === "text");
 		assert.equal(JSON.parse(conflictDetail.text).parallelSafety, "conflict");
@@ -237,11 +238,22 @@ test("v0.2: four tools share identity and reconcile evidence over real stdio", {
 			arguments: { ...b, expectedTaskAnchor: "0".repeat(64) },
 		});
 		assert.equal(invalid.isError, true);
+		const invalidDetail = invalid.content[0];
+		assert.ok(invalidDetail?.type === "text");
+		assert.throws(() => JSON.parse(invalidDetail.text), SyntaxError);
+		assert.match(
+			invalidDetail.text,
+			/Task contract does not match supplied anchor/,
+		);
 		const schemaInvalid = await client.callTool({
 			name: "plan",
 			arguments: { objective: "", tasks: [] },
 		});
 		assert.equal(schemaInvalid.isError, true);
+		const schemaInvalidDetail = schemaInvalid.content[0];
+		assert.ok(schemaInvalidDetail?.type === "text");
+		assert.throws(() => JSON.parse(schemaInvalidDetail.text), SyntaxError);
+		assert.match(schemaInvalidDetail.text, /invalid|validation/i);
 	} finally {
 		await client.close();
 	}

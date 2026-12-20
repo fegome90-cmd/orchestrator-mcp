@@ -98,3 +98,12 @@ test("pre-commit checks a hostile filename without interpreting it", (t) => {
 	const path = `src/- space '$(touch HOOK_RAN);${newline}file.ts`;
 	fixture(t).verify(path, formatError, good, 1, rejected(path));
 });
+
+test("pre-commit rejects staged formatting problems in the TDD evidence helper when the worktree fixes them", (t) => {
+	const path = "examples/tdd/tdd-evidence.mjs";
+	fixture(t).verify(path, formatError, good, 1, rejected(path));
+});
+
+test("pre-commit accepts good staged content in the TDD evidence helper even when the worktree breaks it", (t) => {
+	fixture(t).verify("examples/tdd/tdd-evidence.mjs", good, formatError, 0);
+});

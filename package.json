@@ -8,12 +8,12 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "lint": "biome lint --error-on-warnings src tests",
-    "format": "biome format --write src tests",
+    "lint": "biome lint --error-on-warnings src tests examples/tdd",
+    "format": "biome format --write src tests examples/tdd",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "check": "biome check --error-on-warnings src tests && npm run typecheck",
+    "check": "biome check --error-on-warnings src tests examples/tdd && npm run typecheck",
     "start": "node dist/src/server.js",
-    "test": "npm run build && node --test dist/tests/*.test.js tests/pre-commit.test.mjs",
+    "test": "npm run build && node --test dist/tests/*.test.js tests/pre-commit.test.mjs tests/tdd-helper.test.mjs",
     "test:browser": "node tests/run-r1-picker.browser.mjs && node tests/r1-return.browser.mjs"
   },
   "dependencies": {

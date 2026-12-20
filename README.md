@@ -10,7 +10,7 @@
 
 [Glama listing](https://glama.ai/mcp/servers/fegome90-cmd/orchestrator-mcp) · [Quick start](#quick-start) · [Technical reference (ES)](README.es.md) · [MIT license](LICENSE)
 
-> **Experimental — v0.2.0.** The four tools are implemented; their impact on real multi-agent workflows has not yet been established.
+> **Experimental — v0.2.0.** The four core tools are implemented by default (plus two opt-in Simplifier review tools when `ORCHESTRATOR_REVIEW_REPO` is set); their impact on real multi-agent workflows has not yet been established.
 
 ## Why Orchestrator MCP?
 
@@ -53,11 +53,11 @@ Two unordered tasks declare writes to `src` and `src/api.ts`. The server flags t
 
 </details>
 
-This illustrates declared conflict detection, not a benchmark or proof of physical isolation.
+This illustrates declared conflict detection, not proof of physical isolation.
 
-### Example: preserve a handoff
+## Example: preserve a handoff
 
-Add `"dependsOn": ["a"]` to task `b` in the example above. A new `plan` call should return waves `[["a"], ["b"]]` and `parallelSafety: "declared_disjoint"`. The overlapping writes are now ordered; this is not a guarantee of isolation.
+Add `"dependsOn": ["a"]` to task `b` in the example above. A new `plan` call should return waves `[["a"], ["b"]]` and `parallelSafety: "declared_disjoint"`, ordering the overlapping writes.
 
 <details>
 <summary>See how the host passes the original contract to delegate and audit</summary>
@@ -136,10 +136,10 @@ For a direct stdio launch, run `npm start` after building. Standard output is re
 
 ## How it works
 
-1. **Plan:** call `plan` when useful. Check MCP `isError` first, then `parallelSafety`. Retain the original `workId`, `objective`, tasks, `contractRevision` and each `taskAnchors[].anchor` in the host.
-2. **Delegate:** pass the original task as `contract: {workId, objective, contractRevision, task}` and its retained anchor as `expectedTaskAnchor`. The host selects workers and dispatches or executes the work.
-3. **Audit:** reuse the same contract and anchor; supply reports and the relevant `expectedRevisions`. A reported pass requires a matching revision and a reference; the host still verifies the evidence.
-4. **Correct:** reuse the same contract, anchor and reports. A repair proposal requires a current host-observed failure with a matching evidence reference and applicable repair history; the host enforces the repair budget and decides whether to act, recheck, replan or stop.
+1. **Plan:** call `plan` when useful. Check MCP `isError` first, then `parallelSafety`. When `isError` is `true`, the payload is either a structured JSON diagnostic (for `plan` with `parallelSafety: "conflict"`) or a plain-text error wrapped by the MCP SDK (for Zod schema and domain-validation throws). Retain the original `workId`, `objective`, tasks, `contractRevision` and each `taskAnchors[].anchor` in the host. `constraints` preserves input order and duplicates after input validation (trimmed strings), affecting `contractRevision` and task anchors, unlike `dependsOn`, `scope` and `acceptance`, which are normalized before hashing.
+2. **Delegate:** pass the original task as `contract: {workId, objective, contractRevision, task}` and its retained anchor as `expectedTaskAnchor`. With `worker`, `assignmentStatus` is `assigned`; omitting `expectedTaskAnchor` still allows `assignmentStatus: "assigned"` with `anchorStatus: "not_provided"`, meaning the contract was not verified against the original anchor. `reportFields` (`artifacts`, `checks_run`, `results`, `blockers`) are worker-facing prose sections, not structured audit reports: the host maps them to `audit` reports and supplies `sourceId`, `sourceKind`, `taskAnchor`, `criterionId` and `artifactRevision`, and validates `reference`. Workers never self-declare `host_observation`. The host selects workers and dispatches or executes the work.
+3. **Audit:** reuse the same contract and anchor; supply reports and the relevant `expectedRevisions`. Without `expectedTaskAnchor`, only top-level `status` (`needs_review`) and `anchorStatus` (`not_provided`) govern acceptance, not per-criterion `assessments[].state`, even if those assessments show `reported_pass` against the supplied contract. A reported pass requires a matching revision and a reference; the host still verifies the evidence.
+4. **Correct:** reuse the same contract, anchor and reports. Evaluation precedence checks `state === "reported_fail"` plus a current `host_observation` failure (`applicability === "matches_supplied_revision"`, `status: "fail"`, report `reference` present) BEFORE any `maxRepairs`/`repairsExecuted` budget escalation, which returns `replan_or_escalate` with reason `repair_budget_exhausted`. The "missing or mismatched" reference check applies to `history.current.evidenceReference`, not to the report's own `reference`. After `no_progress` with a repeated `strategyKey`, `correct` escalates as `same_failure_no_progress` when the `failureKey` is unchanged, or `no_progress_same_strategy` when the `failureKey` differs but the strategy repeats. The host enforces the repair budget and decides whether to act, recheck, replan or stop.
 
 | `parallelSafety` | Host interpretation |
 | --- | --- |
@@ -156,6 +156,25 @@ The tools are optional, not an enforced sequence. A matching SHA-256 task anchor
 - Reports and artifact revisions are supplied by the host; the server does not independently inspect the evidence. A reported pass is not verification.
 - The host retains final acceptance, execution and repair-budget enforcement. The tools do not approve or apply changes automatically.
 
+## Optional read-only Simplifier review
+
+When `ORCHESTRATOR_REVIEW_REPO` is set to the absolute path of a trusted local Git checkout (one server process per checkout; per-request repository paths are not accepted), the same stdio binary registers two additional tools:
+
+| Tool | Purpose |
+| --- | --- |
+| `review_prepare` | Pin two exact local SHA-1 commits (`baseSha` ancestor of `headSha`), validate up to 16 regular UTF-8 paths without NUL or `.git/info/attributes` overrides, and emit `manifest`, `diff`, and `binding`. |
+| `review_finalize` | Reconcile retained `manifest` and `binding` against `expectedRunId`, host-supplied `observation` (or explicit `null`), and Simplifier `receipt` (or explicit `null`). |
+
+**Security & trust boundary:**
+
+- Enable `ORCHESTRATOR_REVIEW_REPO` only for clients authorized to read raw commit contents: `diff` includes original lines without redaction.
+- Launch a single Simplifier only when `review_prepare` returns `LISTO` (`SIN_DIFF`, `FUERA_DE_ALCANCE`, and `ERROR` do not start a review).
+- Always check MCP `isError` before parsing `content[0].text` as domain JSON: schema validation errors (such as an extra `repo` field) return `isError: true` with plain non-JSON text and no domain `status`. For JSON domain responses, read `status` (`INCOMPLETO`, `OBSOLETO`, `FUERA_DE_ALCANCE` for invalid-UTF-8 or oversized blobs, `CON_PROPUESTAS`, `SIN_PROPUESTAS`); only `status === "ERROR"` (including `REPO_INVALIDO` and `OBJETO_NO_DISPONIBLE` if a prepared commit/blob becomes unavailable) sets `isError: true`.
+- The MCP server does **not** dispatch agents, enforce a read-only sandbox, or authenticate host observations (`sourceKind: "host_observation"`). `review_finalize` checks `manifest`/`binding` consistency, `changedPaths` coverage, and exact blob line text at `(path, side, line)`, while the host attests actual run completion and changed diff-line membership via `scopeStatus`.
+- End-to-end flow has been verified with an external `read-only` Codex CLI Simplifier process; running a write-blocked Simplifier directly inside T3 Code remains unverified, so the host must enforce read-only isolation.
+
+See the [Spanish technical reference](README.es.md#piloto-opcional-simplifier-de-solo-lectura) for full protocol limits, Git flags, and error reasons.
+
 ## Development
 
 ```sh
@@ -164,7 +183,9 @@ npm run check
 npm test
 ```
 
-CI runs the checks and tests on Node.js 22. See the [Spanish technical reference](README.es.md) for development conventions, optional pre-commit setup and PR/worktree guidance.
+Requires Node.js >= 22 (and Git >= 2.45.0 for `--no-lazy-fetch` in the review tools and test suite). CI runs `check` and `npm test` on Node.js 22 (and `chromium` UI regression tests on PRs via `npm run test:browser`). See [examples/t3/README.md](examples/t3/README.md) for the portable T3 selector example and the [Spanish technical reference](README.es.md) for development conventions, optional pre-commit setup, and PR/worktree guidance.
+
+For host-side TDD evidence profiles (`minimal` and `strict_tdd`), see [docs/tdd-evidence-profile.md](docs/tdd-evidence-profile.md) and the helper [examples/tdd/tdd-evidence.mjs](examples/tdd/tdd-evidence.mjs). The helper has zero npm dependencies and requires Node.js 22+ and `git` in `PATH` for the revision helpers.
 
 ## License
 
