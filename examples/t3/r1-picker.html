@@ -8,19 +8,25 @@
 <style>
 *{box-sizing:border-box}
 :root{color-scheme:light dark}
-main{color:var(--foreground,CanvasText);font:14px/1.45 var(--font-sans,system-ui,sans-serif)}
-main,form,#roles{display:flex;flex-direction:column;gap:11px;min-width:0}
+html,body{background:transparent}
+body{margin:0}
+main{color:var(--foreground,CanvasText);font:14px/1.45 var(--font-sans,system-ui,sans-serif);padding:8px;max-width:100%;min-width:0;overflow-wrap:anywhere}
+main,form,#workers{display:flex;flex-direction:column;gap:11px;min-width:0}
+h1{font-size:18px;line-height:1.25;margin:0}
+h2{font-size:15px;line-height:1.3;margin:0}
 p{margin:0}
-.intro{display:flex;flex-direction:column;gap:4px}
+.intro,.panel{display:flex;flex-direction:column;gap:7px;min-width:0}
 p.desc,small{color:var(--muted-foreground,var(--foreground,CanvasText));font-size:12px}
 fieldset{margin:0;padding:8px 12px 11px;min-width:0;border:1px solid var(--border,ButtonBorder);border-radius:var(--radius,8px)}
 legend{padding:0 6px;font-weight:700}
 .fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:7px 12px;padding-top:8px}
 label{display:flex;flex-direction:column;gap:3px;min-width:0;font-size:13px}
-select,textarea{width:100%;min-width:0;padding:7px 9px;border:1px solid var(--border,ButtonBorder);border-radius:var(--radius,8px);background:var(--background,Canvas);color:var(--foreground,CanvasText);font:inherit}
+select,textarea,input[type=text],input[type=number],input[type=search],input[type=file]{width:100%;min-width:0;max-width:100%;padding:7px 9px;border:1px solid var(--border,ButtonBorder);border-radius:var(--radius,8px);background:var(--background,Canvas);color:var(--foreground,CanvasText);font:inherit}
 select{min-height:36px}
+input[type=text],input[type=number],input[type=search],input[type=file]{min-height:36px}
+input[type=checkbox]{width:auto;min-height:auto;margin:0;accent-color:var(--primary,Highlight)}
 select:disabled{color:var(--muted-foreground,var(--foreground,CanvasText))}
-select:focus-visible,textarea:focus-visible,button:focus-visible{outline:2px solid var(--ring,var(--foreground,CanvasText));outline-offset:2px}
+select:focus-visible,input:focus-visible,textarea:focus-visible,button:focus-visible,.model-list:focus-visible,.model summary:focus-visible{outline:2px solid var(--ring,var(--foreground,CanvasText));outline-offset:2px}
 .model{min-width:0}
 .field-label{display:block;font-size:13px;margin-bottom:3px}
 .model summary,.model-off,.model input[type=search]{width:100%;min-width:0;min-height:36px;padding:7px 9px;border:1px solid var(--border,ButtonBorder);border-radius:var(--radius,8px);background:var(--background,Canvas);color:var(--foreground,CanvasText);font:inherit}
@@ -28,364 +34,1694 @@ select:focus-visible,textarea:focus-visible,button:focus-visible{outline:2px sol
 .model-off{display:block;color:var(--muted-foreground,var(--foreground,CanvasText))}
 .model-tools{display:flex;flex-direction:column;gap:7px;padding-top:8px}
 .model-list{max-height:152px;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;border:1px solid var(--border,ButtonBorder);border-radius:var(--radius,8px);background:var(--card,var(--background,Canvas));padding:3px}
-.model-list:focus-visible,.model summary:focus-visible,.model input[type=search]:focus-visible{outline:2px solid var(--ring,var(--foreground,CanvasText));outline-offset:2px}
 .model-list .model-option{display:block;width:100%;min-height:36px;text-align:left;white-space:normal;overflow-wrap:anywhere;background:transparent;color:var(--foreground,CanvasText);border:none;padding:6px 8px;font-size:12.5px;font-weight:500}
 .model-list .model-option:hover,.model-list .model-option:focus-visible,.model-list .model-option[aria-pressed=true]{background:var(--secondary,ButtonFace);color:var(--secondary-foreground,var(--foreground,CanvasText))}
 .model-option small{display:block;font-size:11px}
 .model-list .empty{padding:8px}
-.pager,.pager-buttons{display:flex;flex-wrap:wrap;gap:5px 8px;align-items:center}
+.pager,.pager-buttons{display:flex;flex-wrap:wrap;gap:5px 8px;align-items:center;min-width:0}
 .pager{justify-content:space-between}
 button.compact{min-height:32px;padding:4px 8px;font-size:12px}
-.page-jump{display:flex;flex-direction:row;align-items:center;gap:5px;font-size:12px}
-.page-jump input{min-height:32px;width:5em;padding:4px 7px;border:1px solid var(--border,ButtonBorder);border-radius:var(--radius,8px);background:var(--background,Canvas);color:var(--foreground,CanvasText);font:inherit}
-.page-jump input:focus-visible{outline:2px solid var(--ring,var(--foreground,CanvasText));outline-offset:2px}
+.page-jump{display:flex;flex-direction:row;align-items:center;gap:5px;font-size:12px;width:auto}
+.page-jump input{min-height:32px;width:5em;padding:4px 7px}
 button:disabled{cursor:default;opacity:.55}
 .hint:not(:empty){display:block;padding-top:5px}
-.actions{display:flex;flex-wrap:wrap;align-items:center;gap:7px 12px}
+.actions,.row,.section-head,.worker-head{display:flex;flex-wrap:wrap;align-items:center;gap:7px 12px;min-width:0}
+.section-head{justify-content:space-between}
+.row label,.worker-head label{flex:1 1 180px;min-width:0}
+.worker-head button,.actions button{flex:0 0 auto}
 button{min-height:38px;padding:8px 12px;border:1px solid transparent;border-radius:var(--radius,8px);background:var(--primary,Highlight);color:var(--primary-foreground,HighlightText);font:inherit;font-weight:700;cursor:pointer}
 button.secondary{border-color:var(--border,ButtonBorder);background:var(--secondary,ButtonFace);color:var(--secondary-foreground,var(--foreground,CanvasText))}
 #result{display:flex;flex-direction:column;gap:8px}
-textarea{min-height:122px;resize:vertical}
+textarea{min-height:122px;resize:vertical;font-family:ui-monospace,monospace}
+.check{flex-direction:row;align-items:center;gap:6px}
+.phases{display:flex;flex-direction:column;gap:7px;padding-top:8px}
+#preset-status,#status{display:block;overflow-wrap:anywhere}
 [hidden]{display:none!important}
-@media(max-width:480px){.fields .provider,.fields .model{grid-column:1/-1}}
-</style></head>
+@media(max-width:560px){.fields{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
 <body><main>
 <div class="intro">
-<p>Selecciona instancia, modelo, esfuerzo y permisos por rol. Las instancias no elegibles siguen visibles con su motivo.</p>
+<h1 id="picker-title">Selector de Orchestrator R1</h1>
+<p>Selecciona instancia, modelo, esfuerzo y permisos para el director y cada worker. Las instancias no elegibles siguen visibles con su motivo.</p>
 <p><small>Los permisos de un worker no pueden superar los del director. La ficha no consulta cuentas ni ejecuta agentes.</small></p>
-<label>Catálogo local de T3 (JSON)<input id="catalog-file" type="file" accept=".json,application/json"></label>
+<label id="catalog-upload-label">Catálogo local de T3 (JSON)<input id="catalog-file" type="file" accept=".json,application/json"></label>
 <small id="catalog-status" role="status">Catálogo de ejemplo. Carga un archivo local para preparar una selección real.</small>
 </div>
-<form id="form">
-<template id="role-template">
-<fieldset>
-  <legend></legend>
-  <p class="desc"></p>
+<form id="form" novalidate>
+<section id="presets-bar" class="panel" aria-label="Presets">
+  <h2>Presets</h2>
+  <div class="row">
+    <label>Preset guardado<select id="preset-select"></select></label>
+    <button type="button" id="preset-load">Cargar preset</button>
+    <button type="button" class="secondary" id="preset-delete">Eliminar preset</button>
+  </div>
+  <div class="row">
+    <label>Nombre del preset<input id="preset-name" type="text" maxlength="80" autocomplete="off"></label>
+    <button type="button" id="preset-save">Guardar preset</button>
+  </div>
+  <div class="row" id="preset-io">
+    <label>Importar presets (JSON)<input id="preset-import" type="file" accept=".json,application/json"></label>
+    <button type="button" class="secondary" id="preset-export">Exportar presets</button>
+  </div>
+  <small id="preset-status" role="status" aria-live="polite"></small>
+</section>
+<section id="director-section" class="panel" aria-label="Director">
+  <fieldset>
+    <legend>Director (R1)</legend>
+    <div class="fields">
+      <label class="provider">Instancia T3<select id="d-provider" required></select></label>
+      <div class="model">
+        <span class="field-label" id="d-model-label">Modelo</span>
+        <input type="hidden" id="d-model">
+        <span class="model-off" id="d-model-off">Elige instancia primero</span>
+        <details id="d-browser" hidden>
+          <summary id="d-summary" aria-describedby="d-model-label">Explorar modelos</summary>
+          <div class="model-tools">
+            <label>Buscar modelo<input type="search" id="d-search" maxlength="180" autocomplete="off" placeholder="Nombre o ID"></label>
+            <div class="model-list" role="group" aria-label="Modelos del director" id="d-list" tabindex="0"></div>
+            <div class="pager">
+              <small id="d-count" aria-live="polite"></small>
+              <div class="pager-buttons">
+                <label class="page-jump" id="d-page-jump" hidden>Página <input type="number" min="1" step="1" inputmode="numeric" id="d-page" value="1" aria-label="Ir a página de modelos del director"></label>
+                <button class="secondary compact" id="d-prev" type="button" aria-label="Ver modelos anteriores del director">Anterior</button>
+                <button class="secondary compact" id="d-next" type="button" aria-label="Ver más modelos del director">Siguiente</button>
+              </div>
+            </div>
+          </div>
+        </details>
+      </div>
+      <label><span id="d-effort-label">Esfuerzo</span><select id="d-effort" disabled></select></label>
+      <label>Permisos T3<select id="d-perm" aria-describedby="d-perm-hint" disabled></select></label>
+    </div>
+    <small class="hint" id="d-perm-hint"></small>
+    <div class="phases">
+      <label class="check"><input type="checkbox" id="d-phases-enabled" disabled> Configurar fases del orquestador (planificador y ejecutor)</label>
+      <div id="d-phases-box" hidden>
+        <div class="fields">
+          <label>Modelo planificador<select id="d-planner-model" aria-label="Modelo planificador" disabled></select></label>
+          <label>Esfuerzo planificador<select id="d-planner-effort" aria-label="Esfuerzo planificador" disabled></select></label>
+          <label>Modelo ejecutor<select id="d-executor-model" aria-label="Modelo ejecutor" disabled></select></label>
+          <label>Esfuerzo ejecutor<select id="d-executor-effort" aria-label="Esfuerzo ejecutor" disabled></select></label>
+        </div>
+      </div>
+    </div>
+  </fieldset>
+</section>
+<section id="workers-section" class="panel" aria-label="Workers">
+  <div class="section-head">
+    <h2>Workers</h2>
+    <button type="button" class="secondary" id="add-worker">+ Agregar worker</button>
+  </div>
+  <div id="workers"></div>
+</section>
+<section id="policies-section" class="panel" aria-label="Políticas R1">
+  <fieldset>
+    <legend>Políticas R1</legend>
+    <div class="fields">
+      <label>Modo de interacción<select id="policy-interaction">
+        <option value="default">Normal (default)</option>
+        <option value="plan">Modo plan (plan)</option>
+      </select></label>
+      <label>Máximo de reparaciones<input id="policy-max-repairs" type="number" min="0" max="10" step="1" value="2"></label>
+      <label>Límite de permisos (espejo)<select id="policy-ceiling" disabled aria-readonly="true">
+        <option value="">Sin definir</option>
+        <option value="approval-required">Supervisado</option>
+        <option value="auto-accept-edits">Aceptar ediciones</option>
+        <option value="auto">Auto</option>
+        <option value="full-access">Acceso completo</option>
+      </select></label>
+    </div>
+    <p><small>El <code>scope</code> de R1 es declarativo: esta ficha no modifica los permisos del hilo ni despacha workers.</small></p>
+  </fieldset>
+</section>
+<template id="worker-template">
+<fieldset class="worker-card" data-worker-id="">
+  <legend class="worker-legend">Worker</legend>
+  <div class="worker-head">
+    <label>Nombre del worker<input id="w-__id__-name" type="text" maxlength="80" autocomplete="off"></label>
+    <button type="button" class="secondary compact" id="w-__id__-remove" data-action="remove-worker">Quitar</button>
+  </div>
   <div class="fields">
-    <label class="provider">Instancia T3<select id="role-provider"></select></label>
+    <label>Canal<select id="w-__id__-channel">
+      <option value="delegate_task">delegate_task</option>
+      <option value="invoke_subagent">invoke_subagent</option>
+    </select></label>
+    <label id="w-__id__-role-wrap">Rol<select id="w-__id__-role">
+      <option value="implementation">implementation</option>
+      <option value="review">review</option>
+      <option value="research">research</option>
+      <option value="test">test</option>
+      <option value="design">design</option>
+      <option value="general">general</option>
+    </select></label>
+    <label id="w-__id__-native-type-wrap" hidden>Tipo nativo<select id="w-__id__-native-type">
+      <option value="self">self</option>
+      <option value="research">research</option>
+      <option value="image-generator">image-generator</option>
+    </select></label>
+    <label class="provider">Instancia T3<select id="w-__id__-provider"></select></label>
     <div class="model">
-      <span class="field-label" id="role-model-label">Modelo</span>
-      <input type="hidden" id="role-model">
-      <span class="model-off" id="role-model-off">Elige instancia primero</span>
-      <details id="role-browser" hidden>
-        <summary id="role-summary" aria-describedby="role-model-label">Explorar modelos</summary>
+      <span class="field-label" id="w-__id__-model-label">Modelo</span>
+      <input type="hidden" id="w-__id__-model">
+      <span class="model-off" id="w-__id__-model-off">Elige instancia primero</span>
+      <details id="w-__id__-browser" hidden>
+        <summary id="w-__id__-summary" aria-describedby="w-__id__-model-label">Explorar modelos</summary>
         <div class="model-tools">
-          <label>Buscar modelo<input type="search" id="role-search" maxlength="180" autocomplete="off" placeholder="Nombre o ID"></label>
-          <div class="model-list" role="group" aria-label="Modelos de {rol}" id="role-list" tabindex="0"></div>
+          <label>Buscar modelo<input type="search" id="w-__id__-search" maxlength="180" autocomplete="off" placeholder="Nombre o ID"></label>
+          <div class="model-list" role="group" aria-label="Modelos del worker" id="w-__id__-list" tabindex="0"></div>
           <div class="pager">
-            <small id="role-count" aria-live="polite"></small>
-            <div class="pager-buttons"><label class="page-jump" id="role-page-jump" hidden>Página <input type="number" min="1" step="1" inputmode="numeric" id="role-page" value="1" aria-label="Ir a página de modelos de {rol}"></label><button class="secondary compact" id="role-prev" type="button" aria-label="Ver modelos anteriores de {rol}">Anterior</button><button class="secondary compact" id="role-next" type="button" aria-label="Ver más modelos de {rol}">Siguiente</button></div>
+            <small id="w-__id__-count" aria-live="polite"></small>
+            <div class="pager-buttons">
+              <label class="page-jump" id="w-__id__-page-jump" hidden>Página <input type="number" min="1" step="1" inputmode="numeric" id="w-__id__-page" value="1" aria-label="Ir a página de modelos del worker"></label>
+              <button class="secondary compact" id="w-__id__-prev" type="button" aria-label="Ver modelos anteriores del worker">Anterior</button>
+              <button class="secondary compact" id="w-__id__-next" type="button" aria-label="Ver más modelos del worker">Siguiente</button>
+            </div>
           </div>
         </div>
       </details>
     </div>
-    <label><span id="role-effort-label">Esfuerzo</span><select id="role-effort" disabled></select></label>
-    <label>Permisos T3<select id="role-perm" aria-describedby="role-perm-hint" disabled></select></label>
+    <label><span id="w-__id__-effort-label">Esfuerzo</span><select id="w-__id__-effort" disabled></select></label>
+    <label>Permisos T3<select id="w-__id__-perm" aria-describedby="w-__id__-perm-hint" disabled></select></label>
+    <label>Aislamiento<select id="w-__id__-isolation"></select></label>
   </div>
-  <small class="hint" id="role-perm-hint"></small>
+  <small class="hint" id="w-__id__-perm-hint"></small>
 </fieldset>
 </template>
-<div id="roles"></div>
-<div class="actions"><button id="prepare" type="submit" disabled>Preparar selección</button><small>Los workers pueden quedar pendientes. Esto no cambia permisos ni inicia la prueba.</small></div>
+<div class="actions">
+  <button id="prepare" type="submit" disabled>Preparar selección</button>
+  <small>Los workers pueden quedar pendientes. Esto no cambia permisos ni inicia la prueba.</small>
+</div>
+<button type="button" id="cancel" hidden>Cancelar</button>
 <div id="result" hidden>
   <label>Mensaje para este hilo<textarea id="out" readonly rows="7"></textarea></label>
-  <div class="actions"><button id="copy" class="secondary" type="button">Copiar selección</button><small>Pégala y envíala en el chat; la ficha no la envía.</small></div>
+  <button type="button" id="confirm" hidden>Confirmar y enviar al agente</button>
+  <div class="actions" id="manual">
+    <button id="copy" class="secondary" type="button">Copiar selección</button>
+    <small>Pégala y envíala en el chat; la ficha no la envía.</small>
+  </div>
 </div>
 <small id="status" role="status" aria-live="polite" hidden></small>
 <p><small>Busca por nombre o ID. El catálogo es una instantánea y no confirma cuota. La prueba sigue siendo de solo lectura.</small></p>
 </form>
 </main>
-<script id="catalog" type="application/json">[{"id":"demo-director","label":"Proveedor de ejemplo A","canDirect":true,"canWork":true,"modes":["approval-required","full-access"],"models":[{"id":"demo/alpha","label":"Modelo de ejemplo Alfa","effort":{"id":"thinking","values":["low","high"]}}]},{"id":"demo-worker","label":"Proveedor de ejemplo B","canDirect":false,"canWork":true,"modes":["approval-required","full-access"],"models":[{"id":"demo/beta","label":"Modelo de ejemplo Beta","effort":null}]}]</script>
+<script id="catalog" type="application/json">[{"id":"demo-director","label":"Proveedor de ejemplo A","canDirect":true,"canWork":true,"canNativeSubagent":true,"modes":["approval-required","full-access"],"models":[{"id":"demo/alpha","label":"Modelo de ejemplo Alfa","effort":{"id":"thinking","values":["low","high"]},"supportsOrchestratorPhases":false}]},{"id":"demo-worker","label":"Proveedor de ejemplo B","canDirect":false,"canWork":true,"modes":["approval-required","full-access"],"models":[{"id":"demo/beta","label":"Modelo de ejemplo Beta","effort":null}]}]</script>
 <script>
-const el=id=>document.getElementById(id);
-const roles=[
-  ['d','Director','Valida el plan con R1 y prepara los encargos.','director'],
-  ['a','Worker A','Lee la primera línea de README.md.','workerA'],
-  ['b','Worker B','Lee el campo name de package.json.','workerB']
-];
-const cap=['approval-required','auto-accept-edits','auto','full-access'];
-const maxBytes=1_000_000;
-let providers=parseCatalog(el('catalog').textContent);
-let hasLocalCatalog=false;
-const perms={
-  'approval-required':['Supervisado','Pide aprobación para comandos y cambios.'],
-  'auto-accept-edits':['Aceptar ediciones','Acepta ediciones; los comandos pueden pedir aprobación.'],
-  'auto':['Auto','El proveedor revisa acciones y puede pedir aprobación.'],
-  'full-access':['Acceso completo','T3 no pide aprobación para comandos ni cambios de rutina.']
+const el = id => document.getElementById(id);
+const cap = ['approval-required', 'auto-accept-edits', 'auto', 'full-access'];
+const workerRoles = ['implementation', 'review', 'research', 'test', 'design', 'general'];
+const nativeTypes = ['self', 'research', 'image-generator'];
+const delegateIsolation = ['shared', 'worktree'];
+const invokeIsolation = ['inherit', 'share', 'branch'];
+const workerIdPattern = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+const maxBytes = 1_000_000;
+const maxModels = 2000;
+const maxPresetBytes = 262_144;
+const maxPresets = 32;
+const maxWorkers = 12;
+const maxSafeWorkerCounter = 1_000_000;
+const modelPageSize = 24;
+const perms = {
+  'approval-required': ['Supervisado', 'Pide aprobación para comandos y cambios.'],
+  'auto-accept-edits': ['Aceptar ediciones', 'Acepta ediciones; los comandos pueden pedir aprobación.'],
+  'auto': ['Auto', 'El proveedor revisa acciones y puede pedir aprobación.'],
+  'full-access': ['Acceso completo', 'T3 no pide aprobación para comandos ni cambios de rutina.']
 };
-const effortLabels={off:'Desactivado',minimal:'Mínimo',low:'Bajo',medium:'Medio',high:'Alto',xhigh:'Muy alto',max:'Máximo',ultra:'Ultra',ultrathink:'Ultrathink','t3:default':'Predeterminado de T3',none:'Ninguna'};
-function label(s){return typeof s==='string'&&s.trim()&&s.length<=240&&!/[\u0000-\u001f\u007f]/.test(s);}
-function identifier(s){return label(s)&&!/[\s"<>]/.test(s);}
-function unique(list){return new Set(list).size===list.length;}
-function parseCatalog(text){
+const effortLabels = {
+  off: 'Desactivado', minimal: 'Mínimo', low: 'Bajo', medium: 'Medio', high: 'Alto',
+  xhigh: 'Muy alto', max: 'Máximo', ultra: 'Ultra', ultrathink: 'Ultrathink',
+  't3:default': 'Predeterminado de T3', none: 'Ninguna'
+};
+
+let providers;
+let hasLocalCatalog = false;
+let presets = [];
+let presetName = null;
+let serverManagedPresets = false;
+let serverAuthoritativeCatalog = false;
+let formRevision = 0;
+let presetMutating = false;
+let prepared = null;
+let waiting = false;
+let nextWorkerNum = 4;
+const starts = {};
+const modelEnds = {};
+const customModels = {};
+
+function cleanText(s) {
+  return typeof s === 'string' && s.trim() !== '' && s.length <= 240 && !/[\u0000-\u001f\u007f]/.test(s);
+}
+function identifier(s) {
+  return cleanText(s) && !/[\s"<>]/.test(s);
+}
+function unique(list) {
+  return new Set(list).size === list.length;
+}
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+function hasOnlyKeys(value, allowed) {
+  return isPlainObject(value) && Object.keys(value).every(key => allowed.includes(key));
+}
+function byteLength(text) {
+  return new Blob([text]).size;
+}
+function parseCatalog(text) {
   let rows;
-  try{rows=JSON.parse(text);}catch{throw Error('JSON inválido.');}
-  if(!Array.isArray(rows)||!rows.length||rows.length>64)throw Error('Se esperaba una lista de 1 a 64 instancias.');
-  const parsed=rows.map((p,i)=>{
-    const instance='Instancia '+(i+1)+': ';
-    if(!p||!identifier(p.id)||!label(p.label)||typeof p.canDirect!=='boolean'||typeof p.canWork!=='boolean')
-      throw Error(instance+'faltan id, label o roles compatibles.');
-    if(!Array.isArray(p.modes)||!unique(p.modes)||!p.modes.every(mode=>cap.includes(mode))||!Array.isArray(p.models))
-      throw Error(instance+'permisos o modelos inválidos.');
-    if((p.canDirect||p.canWork)&&(!p.modes.length||!p.models.length))throw Error(instance+'un rol habilitado necesita modelos y permisos.');
-    const models=p.models.map((m,j)=>{
-      if(!m||!identifier(m.id)||!label(m.label))throw Error(instance+'modelo '+(j+1)+' inválido.');
-      const e=m.effort;
-      if(e!=null&&(!identifier(e.id)||!Array.isArray(e.values)||!e.values.length||!unique(e.values)||!e.values.every(identifier)))
-        throw Error(instance+'esfuerzo del modelo '+(j+1)+' inválido.');
-      return {id:m.id,label:m.label,effort:e==null?null:{id:e.id,values:e.values}};
+  try { rows = JSON.parse(text); } catch { throw Error('JSON inválido.'); }
+  if (!Array.isArray(rows) || !rows.length || rows.length > 64) throw Error('Se esperaba una lista de 1 a 64 instancias.');
+  const parsed = rows.map((p, i) => {
+    const instance = 'Instancia ' + (i + 1) + ': ';
+    if (!isPlainObject(p) || !identifier(p.id) || !cleanText(p.label) || typeof p.canDirect !== 'boolean' || typeof p.canWork !== 'boolean')
+      throw Error(instance + 'faltan id, label o roles compatibles.');
+    if (!hasOnlyKeys(p, ['id', 'label', 'canDirect', 'canWork', 'canNativeSubagent', 'modes', 'models', 'partial', 'note', 'blockedLabel', 'directorBlockedLabel']))
+      throw Error(instance + 'contiene campos no permitidos.');
+    if (p.canNativeSubagent !== undefined && typeof p.canNativeSubagent !== 'boolean')
+      throw Error(instance + 'canNativeSubagent inválido.');
+    if (p.partial !== undefined && typeof p.partial !== 'boolean')
+      throw Error(instance + 'partial inválido.');
+    if (p.note != null && !cleanText(p.note))
+      throw Error(instance + 'note inválido.');
+    if (p.blockedLabel != null && !cleanText(p.blockedLabel))
+      throw Error(instance + 'blockedLabel inválido.');
+    if (p.directorBlockedLabel != null && !cleanText(p.directorBlockedLabel))
+      throw Error(instance + 'directorBlockedLabel inválido.');
+    if (!Array.isArray(p.modes) || !unique(p.modes) || !p.modes.every(mode => cap.includes(mode)) || !Array.isArray(p.models) || p.models.length > maxModels)
+      throw Error(instance + 'permisos o modelos inválidos.');
+    if ((p.canDirect || p.canWork) && (!p.modes.length || !p.models.length))
+      throw Error(instance + 'un rol habilitado necesita modelos y permisos.');
+    const models = p.models.map((m, j) => {
+      if (!isPlainObject(m) || !identifier(m.id) || !cleanText(m.label)) throw Error(instance + 'modelo ' + (j + 1) + ' inválido.');
+      if (!hasOnlyKeys(m, ['id', 'label', 'effort', 'supportsOrchestratorPhases']))
+        throw Error(instance + 'modelo ' + (j + 1) + ' contiene campos no permitidos.');
+      const e = m.effort;
+      if (e != null && (!isPlainObject(e) || !hasOnlyKeys(e, ['id', 'values']) || !identifier(e.id) || !Array.isArray(e.values) || !e.values.length || !unique(e.values) || !e.values.every(identifier)))
+        throw Error(instance + 'esfuerzo del modelo ' + (j + 1) + ' inválido.');
+      if (m.supportsOrchestratorPhases !== undefined && typeof m.supportsOrchestratorPhases !== 'boolean')
+        throw Error(instance + 'fases del modelo ' + (j + 1) + ' inválidas.');
+      return {
+        id: m.id,
+        label: m.label,
+        effort: e == null ? null : { id: e.id, values: e.values },
+        supportsOrchestratorPhases: m.supportsOrchestratorPhases === true
+      };
     });
-    if(!unique(models.map(m=>m.id)))throw Error(instance+'hay modelos duplicados.');
-    return {id:p.id,label:p.label,canDirect:p.canDirect,canWork:p.canWork,modes:p.modes,models,
-      partial:p.partial===true,note:label(p.note)?p.note:'',blockedLabel:label(p.blockedLabel)?p.blockedLabel:'no disponible',
-      directorBlockedLabel:label(p.directorBlockedLabel)?p.directorBlockedLabel:'R1 no disponible para dirigir'};
+    if (!unique(models.map(m => m.id))) throw Error(instance + 'hay modelos duplicados.');
+    return {
+      id: p.id,
+      label: p.label,
+      canDirect: p.canDirect,
+      canWork: p.canWork,
+      canNativeSubagent: p.canNativeSubagent === true,
+      modes: p.modes,
+      models,
+      partial: p.partial === true,
+      note: p.note == null ? '' : p.note,
+      blockedLabel: p.blockedLabel == null ? 'no disponible' : p.blockedLabel,
+      directorBlockedLabel: p.directorBlockedLabel == null ? 'R1 no disponible para dirigir' : p.directorBlockedLabel
+    };
   });
-  if(!unique(parsed.map(p=>p.id)))throw Error('Hay instancias duplicadas.');
+  if (!unique(parsed.map(p => p.id))) throw Error('Hay instancias duplicadas.');
   return parsed;
 }
-function op(select,value,label,disabled=false){
-  const option=document.createElement('option');
-  option.value=value; option.textContent=label; option.disabled=disabled;
+function op(select, value, label, disabled = false) {
+  const option = document.createElement('option');
+  option.value = value;
+  option.textContent = label;
+  option.disabled = disabled;
   select.appendChild(option);
 }
-const eligible=(id,p)=>Boolean(p&&(id==='d'?p.canDirect:p.canWork));
-function provider(id){
-  const p=providers.find(row=>row.id===el(id+'-provider').value);
-  return eligible(id,p)?p:undefined;
-}
-function providerLabel(id,p){
-  if(eligible(id,p))return p.label;
-  return p.label+' · '+(id==='d'&&p.canWork?p.directorBlockedLabel:p.blockedLabel);
-}
-const model=id=>provider(id)?.models.find(m=>m.id===el(id+'-model').value);
-function choices(node,placeholder,items,keep){
-  const old=keep?node.value:'';
+function fillSelect(node, placeholder, items, keep = false) {
+  const old = keep ? node.value : '';
   node.replaceChildren();
-  op(node,'',placeholder);
-  items.forEach(([v,l])=>op(node,v,l));
-  node.value=items.some(([v])=>v===old)?old:'';
-  node.disabled=!items.length;
-  node.required=Boolean(items.length);
-  return old!==''&&node.value==='';
+  op(node, '', placeholder);
+  for (const [value, label] of items) op(node, value, label);
+  node.value = items.some(([value]) => value === old) ? old : '';
+  node.disabled = items.length === 0;
+  node.required = false;
+  return old !== '' && node.value === '';
 }
-const modelPageSize=24;
-const starts=Object.fromEntries(roles.map(([id])=>[id,0]));
-const modelEnds={};
-function key(s){return s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();}
-function models(id){
-  const p=provider(id);
-  el(id+'-model').value='';
-  el(id+'-browser').hidden=!p;
-  el(id+'-browser').open=false;
-  el(id+'-model-off').hidden=Boolean(p);
-  el(id+'-summary').textContent='Explorar modelos'+(p?' ('+p.models.length+')':'');
-  el(id+'-search').value='';
-  starts[id]=0;
-  drawModels(id);
+function workerCards() {
+  return Array.from(el('workers').querySelectorAll('.worker-card'));
 }
-function drawModels(id,fromEnd=false){
-  const p=provider(id);
-  const list=el(id+'-list');
-  const tokens=key(el(id+'-search').value).trim().split(/\s+/).filter(Boolean);
-  const found=(p?.models??[]).filter(m=>tokens.every(t=>key(m.label+' '+m.id).includes(t)));
-  const last=Math.max(0,Math.ceil(found.length/modelPageSize)-1);
-  const page=starts[id]=Math.min(last,Math.max(0,starts[id]));
-  const first=page*modelPageSize;
-  const shown=found.slice(first,first+modelPageSize);
-  list.replaceChildren();
-  if(!shown.length&&p){
-    const empty=document.createElement('p');
-    empty.className='empty';
-    empty.textContent='No hay coincidencias en esta lista.';
-    list.append(empty);
+function activePrefixes() {
+  return ['d', ...workerCards().map(card => 'w-' + card.dataset.workerId)];
+}
+function workerChannel(prefix) {
+  return el(prefix + '-channel').value;
+}
+function eligiblePrefix(prefix, p) {
+  if (!p) return false;
+  if (prefix === 'd') return p.canDirect === true;
+  if (workerChannel(prefix) === 'invoke_subagent') return p.canWork === true && p.canNativeSubagent === true;
+  return p.canWork === true;
+}
+function providerFor(prefix) {
+  const select = el(prefix + '-provider');
+  const p = providers.find(row => row.id === select.value);
+  return eligiblePrefix(prefix, p) ? p : undefined;
+}
+function providerLabel(prefix, p) {
+  if (eligiblePrefix(prefix, p)) return p.label;
+  if (prefix === 'd') return p.label + ' · ' + (p.canWork ? p.directorBlockedLabel : p.blockedLabel);
+  return p.label + ' · ' + p.blockedLabel;
+}
+function listModels(prefix, p) {
+  if (!p) return [];
+  const custom = customModels[prefix];
+  if (custom && !p.models.some(m => m.id === custom.id)) return [...p.models, custom];
+  return p.models;
+}
+function modelFor(prefix) {
+  const p = providerFor(prefix);
+  if (!p) return undefined;
+  const id = el(prefix + '-model').value;
+  if (!id) return undefined;
+  return listModels(prefix, p).find(m => m.id === id);
+}
+function fillProviderOptions(prefix) {
+  const select = el(prefix + '-provider');
+  select.replaceChildren();
+  op(select, '', prefix === 'd' ? 'Elige instancia' : 'Sin elegir todavía');
+  for (const p of providers) {
+    const ok = eligiblePrefix(prefix, p);
+    op(select, p.id, providerLabel(prefix, p), !ok);
   }
-  for(const m of shown){
-    const button=document.createElement('button');
-    button.type='button';
-    button.className='model-option';
-    button.dataset.modelId=m.id;
-    button.setAttribute('aria-pressed',String(m.id===el(id+'-model').value));
-    button.textContent=m.label;
-    if(m.id!==m.label){
-      const sub=document.createElement('small');
-      sub.textContent=m.id;
-      button.append(sub);
-    }
-    button.addEventListener('click',()=>{
-      if(provider(id)?.id!==p.id)return;
-      const selection=el(id+'-model');
-      if(selection.value!==m.id){
-        selection.value=m.id;
-        el(id+'-summary').textContent=m.label;
-        invalidate();
-        efforts(id);
-      }
-      el(id+'-browser').open=false;
-      el(id+'-summary').focus();
-    });
-    list.append(button);
-  }
-  list.scrollTop=fromEnd?list.scrollHeight:0;
-  modelEnds[id]=last;
-  el(id+'-page-jump').hidden=last===0;
-  el(id+'-page').max=String(last+1);
-  el(id+'-page').value=String(page+1);
-  refreshModelButtons(id);
-  el(id+'-count').textContent=(shown.length?(first+1)+'–'+(first+shown.length)+' de '+found.length:'0 modelos')+(p?.partial?' · catálogo parcial':'');
+  select.required = prefix === 'd';
 }
-function refreshModelButtons(id){
-  const list=el(id+'-list');
-  const limit=Math.max(0,list.scrollHeight-list.clientHeight);
-  el(id+'-prev').disabled=starts[id]===0&&list.scrollTop<=1;
-  el(id+'-next').disabled=starts[id]>=(modelEnds[id]??0)&&list.scrollTop+1>=limit;
+function updateModelSummary(prefix) {
+  const p = providerFor(prefix);
+  const m = modelFor(prefix);
+  const off = el(prefix + '-model-off');
+  off.hidden = Boolean(p);
+  if (!p) off.textContent = 'Elige instancia primero';
+  el(prefix + '-browser').hidden = !p;
+  if (!p) el(prefix + '-browser').open = false;
+  el(prefix + '-summary').textContent = m ? m.label : 'Explorar modelos' + (p ? ' (' + listModels(prefix, p).length + ')' : '');
 }
-function stepModels(id,delta){
-  const list=el(id+'-list');
-  const limit=Math.max(0,list.scrollHeight-list.clientHeight);
-  const top=list.scrollTop;
-  if(delta>0?top+1<limit:top>1){
-    list.scrollTop=Math.max(0,Math.min(limit,top+delta*Math.max(32,list.clientHeight-40)));
-    refreshModelButtons(id);
+function efforts(prefix, keep = false) {
+  const m = modelFor(prefix);
+  const effort = m ? m.effort : null;
+  el(prefix + '-effort-label').textContent = effort && effort.id === 'variant' ? 'Variante del modelo' : 'Esfuerzo';
+  const items = effort ? effort.values.map(value => [value, effortLabels[value] || value]) : [];
+  const placeholder = !m
+    ? 'Elige modelo primero'
+    : effort
+      ? (effort.id === 'variant' ? 'Elige una variante' : 'Elige el esfuerzo')
+      : 'No configurable';
+  fillSelect(el(prefix + '-effort'), placeholder, items, keep);
+}
+function allowed(prefix, p) {
+  if (!p) return [];
+  if (prefix !== 'd' && workerChannel(prefix) === 'invoke_subagent') return [];
+  const max = prefix === 'd' ? cap.length - 1 : cap.indexOf(el('d-perm').value);
+  return cap.filter((mode, i) => i <= max && p.modes.includes(mode));
+}
+function hint(prefix) {
+  const p = providerFor(prefix);
+  const node = el(prefix + '-perm-hint');
+  if (!p) { node.textContent = ''; return; }
+  const value = el(prefix + '-perm').value;
+  const text = [];
+  if (prefix !== 'd' && workerChannel(prefix) === 'invoke_subagent') {
+    text.push('Hereda los permisos del director.');
+    node.textContent = text.join(' ');
     return;
   }
-  starts[id]+=delta;
-  drawModels(id,delta<0);
+  if (value && perms[value]) text.push(perms[value][1]);
+  if (prefix === 'd') text.push('Antes de iniciar, comprueba que este director tiene acceso a R1.');
+  if (prefix !== 'd' && !el('d-perm').value) text.push('Elige los permisos del director para ver los de este worker.');
+  if (value === 'auto' && p.note) text.push(p.note);
+  node.textContent = text.join(' ');
 }
-function efforts(id){
-  const m=model(id), effort=m?.effort;
-  el(id+'-effort-label').textContent=effort?.id==='variant'?'Variante del modelo':'Esfuerzo';
-  choices(el(id+'-effort'),m?effort?(effort.id==='variant'?'Elige una variante':'Elige el esfuerzo'):'No configurable':'Elige modelo primero',effort?effort.values.map(v=>[v,effortLabels[v]||v]):[],false);
+function modes(prefix, keep = false) {
+  const select = el(prefix + '-perm');
+  const p = providerFor(prefix);
+  if (prefix !== 'd' && workerChannel(prefix) === 'invoke_subagent') {
+    select.replaceChildren();
+    op(select, 'inherit', 'Heredado del director');
+    select.value = 'inherit';
+    select.disabled = true;
+    select.required = false;
+    hint(prefix);
+    return false;
+  }
+  const options = allowed(prefix, p);
+  let placeholder;
+  if (!p) placeholder = 'Elige instancia primero';
+  else if (prefix !== 'd' && !el('d-perm').value) placeholder = 'Elige permisos del director';
+  else if (!options.length) placeholder = 'Sin permisos compatibles';
+  else placeholder = 'Elige los permisos';
+  const old = keep ? select.value : '';
+  select.replaceChildren();
+  op(select, '', placeholder);
+  for (const value of options) op(select, value, perms[value][0]);
+  select.value = options.some(value => value === old) ? old : '';
+  select.disabled = !options.length;
+  select.required = options.length > 0;
+  hint(prefix);
+  return old !== '' && select.value === '';
 }
-function allowed(id,p){
-  if(!p)return [];
-  const max=id==='d'?cap.length-1:cap.indexOf(el('d-perm').value);
-  return cap.filter((m,i)=>i<=max&&p.modes.includes(m));
+function syncCeilingMirror() {
+  el('policy-ceiling').value = el('d-perm').value;
 }
-function hint(id){
-  const p=provider(id), value=el(id+'-perm').value;
-  if(!p){el(id+'-perm-hint').textContent='';return;}
-  const text=[];
-  if(value&&perms[value])text.push(perms[value][1]);
-  if(id==='d')text.push('Antes de iniciar, comprueba que este director tiene acceso a R1.');
-  if(id!=='d'&&!el('d-perm').value)text.push('Elige los permisos del director para ver los de este worker.');
-  if(value==='auto'&&p.note)text.push(p.note);
-  el(id+'-perm-hint').textContent=text.join(' ');
+function status(message) {
+  const node = el('status');
+  node.textContent = message || '';
+  node.hidden = !message;
 }
-function modes(id,keep){
-  const p=provider(id), options=allowed(id,p);
-  const placeholder=!p?'Elige instancia primero':id!=='d'&&!el('d-perm').value?'Elige permisos del director':!options.length?'Sin permisos compatibles':'Elige los permisos';
-  const reset=choices(el(id+'-perm'),placeholder,options.map(value=>[value,perms[value][0]]),keep);
-  hint(id);
-  return reset;
+function presetStatus(message) {
+  el('preset-status').textContent = message || '';
 }
-function status(message){
-  el('status').textContent=message;
-  el('status').hidden=!message;
+function setPresetButtonsDisabled(busy) {
+  el('preset-save').disabled = busy;
+  el('preset-delete').disabled = busy;
 }
-function invalidate(){
-  el('result').hidden=true;
+function clearPresetName() {
+  presetName = null;
+}
+function invalidate() {
+  prepared = null;
+  el('result').hidden = true;
+  el('confirm').hidden = true;
   status('');
 }
-function resetSelections(){
-  for(const [id] of roles){
-    const select=el(id+'-provider');
-    select.replaceChildren();
-    op(select,'',id==='d'?'Elige instancia':'Sin elegir todavía');
-    providers.forEach(p=>op(select,p.id,providerLabel(id,p),!eligible(id,p)));
-    models(id);efforts(id);modes(id,false);
-  }
-  el('out').value='';
+function manualEdit() {
+  formRevision += 1;
+  clearPresetName();
   invalidate();
 }
-roles.forEach(([id,title,description])=>{
-  const nodes=el('role-template').content.cloneNode(true);
-  nodes.querySelector('legend').textContent=title;
-  nodes.querySelector('.desc').textContent=description;
-  for(const node of nodes.querySelectorAll('[id], [aria-describedby], [aria-label]')){
-    if(node.id)node.id=node.id.replace(/^role-/,id+'-');
-    const describes=node.getAttribute('aria-describedby');
-    if(describes)node.setAttribute('aria-describedby',describes.replace(/^role-/,id+'-'));
-    const name=node.getAttribute('aria-label');
-    if(name)node.setAttribute('aria-label',name.replace('{rol}',title));
+function key(s) {
+  return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+function refreshModelButtons(prefix) {
+  const list = el(prefix + '-list');
+  const limit = Math.max(0, list.scrollHeight - list.clientHeight);
+  el(prefix + '-prev').disabled = (starts[prefix] || 0) === 0 && list.scrollTop <= 1;
+  el(prefix + '-next').disabled = (starts[prefix] || 0) >= (modelEnds[prefix] ?? 0) && list.scrollTop + 1 >= limit;
+}
+function closeOtherBrowsers(prefix) {
+  for (const other of activePrefixes()) {
+    if (other !== prefix) el(other + '-browser').open = false;
   }
-  el('roles').append(nodes);
-  const ps=el(id+'-provider');
-  ps.required=id==='d';
-  ps.addEventListener('change',()=>{
-    invalidate();models(id);efforts(id);modes(id,false);
-    if(id==='d'){modes('a',true);modes('b',true);}
+}
+function selectModelFromList(prefix, modelId, listedProviderId) {
+  const p = providerFor(prefix);
+  if (!p || p.id !== listedProviderId) return;
+  const m = listModels(prefix, p).find(row => row.id === modelId);
+  if (!m) return;
+  const hidden = el(prefix + '-model');
+  if (hidden.value !== m.id) {
+    hidden.value = m.id;
+    if (customModels[prefix] && customModels[prefix].id !== m.id) customModels[prefix] = null;
+    updateModelSummary(prefix);
+    efforts(prefix, false);
+    if (prefix === 'd') resetDirectorPhases();
+    manualEdit();
+    drawModels(prefix);
+  }
+  el(prefix + '-browser').open = false;
+  el(prefix + '-summary').focus();
+}
+function drawModels(prefix, fromEnd = false) {
+  const p = providerFor(prefix);
+  const list = el(prefix + '-list');
+  const tokens = key(el(prefix + '-search').value).trim().split(/\s+/).filter(Boolean);
+  const found = (p ? listModels(prefix, p) : []).filter(m => tokens.every(t => key(m.label + ' ' + m.id).includes(t)));
+  const last = Math.max(0, Math.ceil(found.length / modelPageSize) - 1);
+  const page = starts[prefix] = Math.min(last, Math.max(0, starts[prefix] || 0));
+  const first = page * modelPageSize;
+  const shown = found.slice(first, first + modelPageSize);
+  list.replaceChildren();
+  if (!shown.length && p) {
+    const empty = document.createElement('p');
+    empty.className = 'empty';
+    empty.textContent = 'No hay coincidencias en esta lista.';
+    list.append(empty);
+  }
+  for (const m of shown) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'model-option';
+    button.dataset.modelId = m.id;
+    button.setAttribute('aria-pressed', String(m.id === el(prefix + '-model').value));
+    button.textContent = m.label;
+    if (m.id !== m.label) {
+      const sub = document.createElement('small');
+      sub.textContent = m.id;
+      button.append(sub);
+    }
+    const listedProviderId = p.id;
+    button.addEventListener('click', () => selectModelFromList(prefix, m.id, listedProviderId));
+    list.append(button);
+  }
+  list.scrollTop = fromEnd ? list.scrollHeight : 0;
+  modelEnds[prefix] = last;
+  el(prefix + '-page-jump').hidden = last === 0;
+  el(prefix + '-page').max = String(last + 1);
+  el(prefix + '-page').value = String(page + 1);
+  refreshModelButtons(prefix);
+  el(prefix + '-count').textContent =
+    (shown.length ? (first + 1) + '–' + (first + shown.length) + ' de ' + found.length : '0 modelos') +
+    (p && p.partial ? ' · catálogo parcial' : '');
+}
+function stepModels(prefix, delta) {
+  const list = el(prefix + '-list');
+  const limit = Math.max(0, list.scrollHeight - list.clientHeight);
+  const top = list.scrollTop;
+  if (delta > 0 ? top + 1 < limit : top > 1) {
+    list.scrollTop = Math.max(0, Math.min(limit, top + delta * Math.max(32, list.clientHeight - 40)));
+    refreshModelButtons(prefix);
+    return;
+  }
+  starts[prefix] = Math.max(0, Math.min(modelEnds[prefix] ?? 0, (starts[prefix] || 0) + delta));
+  drawModels(prefix, delta < 0);
+}
+function bindModelBrowser(prefix) {
+  el(prefix + '-browser').addEventListener('toggle', () => {
+    if (!el(prefix + '-browser').open) return;
+    closeOtherBrowsers(prefix);
+    drawModels(prefix);
   });
-  el(id+'-browser').addEventListener('toggle',()=>{
-    if(!el(id+'-browser').open)return;
-    roles.forEach(([other])=>{if(id!==other)el(other+'-browser').open=false;});
-    drawModels(id);
+  el(prefix + '-search').addEventListener('input', () => {
+    starts[prefix] = 0;
+    drawModels(prefix);
   });
-  el(id+'-search').addEventListener('input',()=>{starts[id]=0;drawModels(id);});
-  el(id+'-search').addEventListener('keydown',event=>{if(event.key==='Enter')event.preventDefault();});
-  el(id+'-prev').addEventListener('click',()=>stepModels(id,-1));
-  el(id+'-next').addEventListener('click',()=>stepModels(id,1));
-  el(id+'-list').addEventListener('scroll',()=>refreshModelButtons(id));
-  const jump=()=>{const n=Number(el(id+'-page').value);if(Number.isInteger(n)&&n>0)starts[id]=n-1;drawModels(id);};
-  el(id+'-page').addEventListener('change',jump);
-  el(id+'-page').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();jump();}});
-  el(id+'-effort').addEventListener('change',invalidate);
-  el(id+'-perm').addEventListener('change',()=>{
-    invalidate();hint(id);
-    if(id==='d'){
-      const a=modes('a',true), b=modes('b',true);
-      if(a||b)status('El nuevo límite del director dejó un permiso incompatible. Vuelve a elegirlo.');
+  el(prefix + '-search').addEventListener('keydown', event => {
+    if (event.key === 'Enter') event.preventDefault();
+  });
+  el(prefix + '-prev').addEventListener('click', () => stepModels(prefix, -1));
+  el(prefix + '-next').addEventListener('click', () => stepModels(prefix, 1));
+  el(prefix + '-list').addEventListener('scroll', () => refreshModelButtons(prefix));
+  const jump = () => {
+    const n = Number(el(prefix + '-page').value);
+    if (Number.isInteger(n) && n > 0) starts[prefix] = n - 1;
+    drawModels(prefix);
+  };
+  el(prefix + '-page').addEventListener('change', jump);
+  el(prefix + '-page').addEventListener('keydown', event => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      jump();
     }
   });
-});
-resetSelections();
-el('catalog-file').addEventListener('change',async event=>{
-  const input=event.currentTarget, file=input.files?.[0];
-  if(!file)return;
-  input.disabled=true;
-  el('prepare').disabled=true;
+}
+function clearModel(prefix) {
+  customModels[prefix] = null;
+  el(prefix + '-model').value = '';
+  el(prefix + '-browser').open = false;
+  el(prefix + '-search').value = '';
+  starts[prefix] = 0;
+  updateModelSummary(prefix);
+  drawModels(prefix);
+  efforts(prefix, false);
+}
+function phaseModelFor(which) {
+  const p = providerFor('d');
+  const id = el('d-' + which + '-model').value;
+  if (!p || !id) return undefined;
+  return listModels('d', p).find(m => m.id === id);
+}
+function phaseEffortChoices(which, keep = false) {
+  const m = phaseModelFor(which);
+  const effort = m ? m.effort : null;
+  const items = effort ? effort.values.map(value => [value, effortLabels[value] || value]) : [];
+  const placeholder = !m
+    ? 'Elige modelo primero'
+    : effort
+      ? (effort.id === 'variant' ? 'Elige una variante' : 'Elige el esfuerzo')
+      : 'No configurable';
+  const wasEmpty = fillSelect(el('d-' + which + '-effort'), placeholder, items, keep);
+  if (!items.length) el('d-' + which + '-effort').value = '';
+  return wasEmpty;
+}
+function refreshPhaseModels(keep = false) {
+  const p = providerFor('d');
+  const items = p ? listModels('d', p).map(m => [m.id, m.label]) : [];
+  for (const which of ['planner', 'executor']) {
+    const node = el('d-' + which + '-model');
+    const old = keep ? node.value : '';
+    node.replaceChildren();
+    op(node, '', 'Elige modelo');
+    for (const [value, label] of items) op(node, value, label);
+    node.value = items.some(([value]) => value === old) ? old : '';
+    node.disabled = items.length === 0;
+    node.required = false;
+    phaseEffortChoices(which, keep);
+  }
+}
+function refreshPhaseAvailability() {
+  const m = modelFor('d');
+  const supported = Boolean(m && m.supportsOrchestratorPhases === true);
+  const checkbox = el('d-phases-enabled');
+  checkbox.disabled = !supported;
+  if (!supported) {
+    checkbox.checked = false;
+    el('d-phases-box').hidden = true;
+  } else {
+    el('d-phases-box').hidden = !checkbox.checked;
+  }
+}
+function resetDirectorPhases() {
+  const checkbox = el('d-phases-enabled');
+  checkbox.checked = false;
+  el('d-phases-box').hidden = true;
+  refreshPhaseModels(false);
+  refreshPhaseAvailability();
+}
+function syncWorkerCeilings(warn) {
+  let reset = false;
+  for (const card of workerCards()) {
+    const prefix = 'w-' + card.dataset.workerId;
+    if (workerChannel(prefix) === 'invoke_subagent') continue;
+    if (modes(prefix, true)) reset = true;
+  }
+  if (warn && reset) status('El nuevo límite del director dejó un permiso incompatible. Vuelve a elegirlo.');
+}
+function updateChannelOptionAvailability(select) {
+  const invoke = select.querySelector('option[value="invoke_subagent"]');
+  if (invoke) invoke.disabled = !providers.some(p => p.canNativeSubagent === true);
+  const delegate = select.querySelector('option[value="delegate_task"]');
+  if (delegate) delegate.disabled = false;
+}
+function applyChannelVisibility(prefix, channel) {
+  el(prefix + '-role-wrap').hidden = channel !== 'delegate_task';
+  el(prefix + '-native-type-wrap').hidden = channel !== 'invoke_subagent';
+}
+function fillIsolation(prefix, channel) {
+  const select = el(prefix + '-isolation');
+  select.replaceChildren();
+  if (channel === 'invoke_subagent') {
+    op(select, 'inherit', 'Heredado (inherit)');
+    op(select, 'share', 'Compartido (share)');
+    op(select, 'branch', 'Rama (branch)');
+    select.value = 'inherit';
+  } else {
+    op(select, 'shared', 'Compartido (shared)');
+    op(select, 'worktree', 'Árbol de trabajo (worktree)');
+    select.value = 'shared';
+  }
+}
+function applyWorkerProfile(entry, warnings) {
+  const prefix = 'w-' + entry.id;
+  const channel = el(prefix + '-channel').value;
+  const roleDesc = 'worker ' + entry.id;
+  if (typeof entry.name !== 'string' || entry.name.trim() === '' || entry.name.trim().length > 80 || /[\u0000-\u001f\u007f]/.test(entry.name)) {
+    warnings.push('El nombre del ' + roleDesc + ' no es válido.');
+  } else {
+    el(prefix + '-name').value = entry.name;
+  }
+  if (channel === 'delegate_task') {
+    if (workerRoles.includes(entry.role)) el(prefix + '-role').value = entry.role;
+    else warnings.push('El rol del ' + roleDesc + ' no es válido.');
+  } else if (nativeTypes.includes(entry.nativeType)) {
+    el(prefix + '-native-type').value = entry.nativeType;
+  } else {
+    warnings.push('El tipo nativo del ' + roleDesc + ' no es válido.');
+  }
+  fillIsolation(prefix, channel);
+  const isolationSelect = el(prefix + '-isolation');
+  const validIsolation = channel === 'invoke_subagent' ? invokeIsolation : delegateIsolation;
+  if (validIsolation.includes(entry.isolation)) isolationSelect.value = entry.isolation;
+  const p = providers.find(row => row.id === entry.providerInstanceId);
+  if (!p || !eligiblePrefix(prefix, p)) {
+    const missing = typeof entry.providerInstanceId === 'string' && entry.providerInstanceId ? entry.providerInstanceId : '(vacía)';
+    warnings.push('La instancia ' + missing + ' no es elegible para el ' + roleDesc + '.');
+    customModels[prefix] = null;
+    hint(prefix);
+    return;
+  }
+  el(prefix + '-provider').value = p.id;
+  applyModelFromPreset(prefix, p, entry, warnings);
+  modes(prefix, false);
+  if (channel === 'delegate_task') {
+    if (typeof entry.runtimeMode === 'string' && allowed(prefix, p).includes(entry.runtimeMode)) {
+      el(prefix + '-perm').value = entry.runtimeMode;
+    } else {
+      warnings.push('Los permisos del ' + roleDesc + ' no son compatibles con el límite del director.');
+    }
+    hint(prefix);
+  }
+}
+function applyModelFromPreset(prefix, p, entry, warnings) {
+  customModels[prefix] = null;
+  const hidden = el(prefix + '-model');
+  const roleName = prefix === 'd' ? 'director' : 'worker ' + prefix.slice(2);
+  el(prefix + '-search').value = '';
+  starts[prefix] = 0;
+  if (typeof entry.model !== 'string' || !cleanText(entry.model)) {
+    hidden.value = '';
+    updateModelSummary(prefix);
+    drawModels(prefix);
+    efforts(prefix, false);
+    warnings.push('Falta el modelo del ' + roleName + '.');
+    return undefined;
+  }
+  const modelId = entry.model;
+  let m = p.models.find(row => row.id === modelId);
+  if (!m) {
+    if (p.partial === true) {
+      const first = Array.isArray(entry.options) && isPlainObject(entry.options[0]) ? entry.options[0] : null;
+      const effort = first && typeof first.id === 'string' && first.id.trim() !== '' && typeof first.value === 'string' && first.value !== ''
+        ? { id: first.id, values: [first.value] }
+        : null;
+      m = { id: modelId, label: modelId, partialPreset: true, effort };
+      customModels[prefix] = m;
+    } else {
+      hidden.value = '';
+      updateModelSummary(prefix);
+      drawModels(prefix);
+      efforts(prefix, false);
+      warnings.push('El modelo ' + modelId + ' no está en ' + p.label + ' para el ' + roleName + '.');
+      return undefined;
+    }
+  }
+  hidden.value = modelId;
+  updateModelSummary(prefix);
+  drawModels(prefix);
+  efforts(prefix, false);
+  const select = el(prefix + '-effort');
+  const wanted = Array.isArray(entry.options) && isPlainObject(entry.options[0]) && typeof entry.options[0].value === 'string'
+    ? entry.options[0].value
+    : '';
+  if (m.effort) {
+    if (m.effort.values.includes(wanted)) select.value = wanted;
+    else warnings.push('El esfuerzo del ' + roleName + ' no es válido para el modelo ' + m.id + '.');
+  }
+  return m;
+}
+function applyDirectorProfile(entry, warnings) {
+  const d = isPlainObject(entry) ? entry : {};
+  const p = providers.find(row => row.id === d.providerInstanceId);
+  if (!p || !eligiblePrefix('d', p)) {
+    const missing = typeof d.providerInstanceId === 'string' && d.providerInstanceId ? d.providerInstanceId : '(vacía)';
+    warnings.push('La instancia del director ' + missing + ' no es elegible para dirigir.');
+    resetDirectorPhases();
+    return;
+  }
+  el('d-provider').value = p.id;
+  applyModelFromPreset('d', p, d, warnings);
+  modes('d', false);
+  if (typeof d.runtimeMode === 'string' && allowed('d', p).includes(d.runtimeMode)) el('d-perm').value = d.runtimeMode;
+  else warnings.push('Los permisos del director no son compatibles con la instancia.');
+  hint('d');
+  syncCeilingMirror();
+  resetDirectorPhases();
+}
+function applyDirectorPhases(phases, warnings) {
+  const checkbox = el('d-phases-enabled');
+  if (phases == null) {
+    checkbox.checked = false;
+    refreshPhaseAvailability();
+    return;
+  }
+  if (!isPlainObject(phases)) {
+    refreshPhaseAvailability();
+    warnings.push('Las fases del orquestador del preset no son válidas.');
+    return;
+  }
+  if (checkbox.disabled) {
+    warnings.push('El modelo del director no admite fases del orquestador.');
+    return;
+  }
+  checkbox.checked = true;
+  el('d-phases-box').hidden = false;
+  for (const which of ['planner', 'executor']) {
+    const entry = phases[which];
+    const modelSelect = el('d-' + which + '-model');
+    const phaseLabel = which === 'planner' ? 'planificador' : 'ejecutor';
+    if (!isPlainObject(entry) || typeof entry.model !== 'string' || !Array.from(modelSelect.options).some(opt => opt.value !== '' && opt.value === entry.model)) {
+      modelSelect.value = '';
+      phaseEffortChoices(which, false);
+      warnings.push('Falta el modelo ' + phaseLabel + ' del preset.');
+      continue;
+    }
+    modelSelect.value = entry.model;
+    phaseEffortChoices(which, false);
+    const effortSelect = el('d-' + which + '-effort');
+    const phaseModel = phaseModelFor(which);
+    if (phaseModel && phaseModel.effort) {
+      if (typeof entry.effort === 'string' && Array.from(effortSelect.options).some(opt => opt.value !== '' && opt.value === entry.effort)) {
+        effortSelect.value = entry.effort;
+      } else {
+        warnings.push('El esfuerzo del ' + phaseLabel + ' no es válido.');
+      }
+    }
+  }
+}
+function createWorkerCard(spec) {
+  const id = spec.id;
+  const prefix = 'w-' + id;
+  const fragment = el('worker-template').content.cloneNode(true);
+  for (const node of fragment.querySelectorAll('[id]')) node.id = node.id.replace(/__id__/g, id);
+  for (const node of fragment.querySelectorAll('[aria-describedby]')) {
+    node.setAttribute('aria-describedby', node.getAttribute('aria-describedby').replace(/__id__/g, id));
+  }
+  const card = fragment.querySelector('.worker-card');
+  card.dataset.workerId = id;
+  card.querySelector('.worker-legend').textContent = 'Worker ' + id;
+  el('workers').append(fragment);
+  const channelSelect = el(prefix + '-channel');
+  updateChannelOptionAvailability(channelSelect);
+  const channel = spec.channel === 'invoke_subagent' ? 'invoke_subagent' : 'delegate_task';
+  channelSelect.value = channel;
+  el(prefix + '-name').value = typeof spec.name === 'string' ? spec.name : 'Worker ' + id;
+  applyChannelVisibility(prefix, channel);
+  fillIsolation(prefix, channel);
+  el(prefix + '-role').value = workerRoles.includes(spec.role) ? spec.role : 'implementation';
+  el(prefix + '-native-type').value = nativeTypes.includes(spec.nativeType) ? spec.nativeType : 'self';
+  fillProviderOptions(prefix);
+  clearModel(prefix);
+  modes(prefix, false);
+  hint(prefix);
+  bindModelBrowser(prefix);
+  el(prefix + '-name').addEventListener('input', manualEdit);
+  el(prefix + '-name').addEventListener('change', manualEdit);
+  el(prefix + '-remove').addEventListener('click', () => removeWorker(card));
+  channelSelect.addEventListener('change', () => handleChannelChange(prefix));
+  el(prefix + '-role').addEventListener('change', manualEdit);
+  el(prefix + '-native-type').addEventListener('change', manualEdit);
+  el(prefix + '-provider').addEventListener('change', () => handleWorkerProviderChange(prefix));
+  el(prefix + '-effort').addEventListener('change', manualEdit);
+  el(prefix + '-perm').addEventListener('change', () => {
+    manualEdit();
+    hint(prefix);
+  });
+  el(prefix + '-isolation').addEventListener('change', manualEdit);
+  updateAddWorker();
+  return card;
+}
+function removeWorker(card) {
+  const id = card.dataset.workerId;
+  const prefix = 'w-' + id;
+  card.remove();
+  delete customModels[prefix];
+  delete starts[prefix];
+  delete modelEnds[prefix];
+  manualEdit();
+  updateAddWorker();
+}
+function updateAddWorker() {
+  el('add-worker').disabled = workerCards().length >= maxWorkers;
+}
+function addWorker() {
+  if (workerCards().length >= maxWorkers) return;
+  const existing = new Set(workerCards().map(card => card.dataset.workerId));
+  if (!Number.isSafeInteger(nextWorkerNum) || nextWorkerNum < 4 || nextWorkerNum >= maxSafeWorkerCounter) nextWorkerNum = 4;
+  let chosen = null;
+  const start = nextWorkerNum;
+  for (let step = 0; step < maxWorkers + 2 && start + step < maxSafeWorkerCounter; step += 1) {
+    const n = start + step;
+    if (!existing.has('w' + n)) { chosen = n; break; }
+  }
+  if (chosen === null) {
+    for (let n = 4; n < 4 + maxWorkers + 2 && n < maxSafeWorkerCounter; n += 1) {
+      if (!existing.has('w' + n)) { chosen = n; break; }
+    }
+  }
+  if (chosen === null) return;
+  nextWorkerNum = chosen + 1 >= maxSafeWorkerCounter ? 4 : chosen + 1;
+  createWorkerCard({ id: 'w' + chosen, name: 'Worker ' + chosen, channel: 'delegate_task', role: 'implementation' });
+  manualEdit();
+}
+function handleChannelChange(prefix) {
+  manualEdit();
+  const channel = workerChannel(prefix);
+  applyChannelVisibility(prefix, channel);
+  customModels[prefix] = null;
+  fillProviderOptions(prefix);
+  clearModel(prefix);
+  fillIsolation(prefix, channel);
+  modes(prefix, false);
+  hint(prefix);
+}
+function handleWorkerProviderChange(prefix) {
+  manualEdit();
+  clearModel(prefix);
+  modes(prefix, false);
+  hint(prefix);
+}
+function handleDirectorProviderChange() {
+  manualEdit();
+  clearModel('d');
+  resetDirectorPhases();
+  modes('d', false);
+  hint('d');
+  syncCeilingMirror();
+  syncWorkerCeilings(true);
+}
+function advanceCounter(ids) {
+  for (const id of ids) {
+    const match = /^w(\d+)$/.exec(id || '');
+    if (!match) continue;
+    const n = Number(match[1]);
+    if (Number.isSafeInteger(n) && n >= 4 && n < maxSafeWorkerCounter) {
+      nextWorkerNum = Math.max(nextWorkerNum, n + 1);
+    }
+  }
+}
+function rebuildWorkers(list) {
+  el('workers').replaceChildren();
+  for (const name of Object.keys(starts)) if (name.startsWith('w-')) delete starts[name];
+  for (const name of Object.keys(modelEnds)) if (name.startsWith('w-')) delete modelEnds[name];
+  for (const name of Object.keys(customModels)) if (name.startsWith('w-')) delete customModels[name];
+  const warnings = [];
+  const entries = Array.isArray(list) ? list : [];
+  if (!Array.isArray(list)) warnings.push('La lista de workers del preset no es válida.');
+  if (entries.length > maxWorkers) warnings.push('El preset trae más de 12 workers; se cargaron los primeros 12.');
+  advanceCounter(entries.map(entry => entry && entry.id).filter(id => typeof id === 'string'));
+  const seen = new Set();
+  for (const entry of entries.slice(0, maxWorkers)) {
+    if (!isPlainObject(entry) || typeof entry.id !== 'string' || !workerIdPattern.test(entry.id) || seen.has(entry.id)) {
+      warnings.push('Se omitió un worker con id inválido o duplicado.');
+      continue;
+    }
+    seen.add(entry.id);
+    createWorkerCard({
+      id: entry.id,
+      name: typeof entry.name === 'string' ? entry.name : 'Worker ' + entry.id,
+      channel: entry.channel === 'invoke_subagent' ? 'invoke_subagent' : 'delegate_task',
+      role: entry.role,
+      nativeType: entry.nativeType
+    });
+    applyWorkerProfile(entry, warnings);
+  }
+  updateAddWorker();
+  return warnings;
+}
+function initialWorkerSpecs() {
+  return [
+    { id: 'impl', name: 'Implementador', channel: 'delegate_task', role: 'implementation' },
+    { id: 'review', name: 'Revisor / Codex', channel: 'delegate_task', role: 'review' },
+    { id: 'explore', name: 'Explorador', channel: 'delegate_task', role: 'research' }
+  ];
+}
+function resetSelections() {
+  formRevision += 1;
+  presetName = null;
+  refreshPresetSelect('');
+  for (const name of Object.keys(starts)) delete starts[name];
+  for (const name of Object.keys(modelEnds)) delete modelEnds[name];
+  for (const name of Object.keys(customModels)) delete customModels[name];
+  customModels.d = null;
+  fillProviderOptions('d');
+  el('d-provider').value = '';
+  clearModel('d');
+  resetDirectorPhases();
+  modes('d', false);
+  hint('d');
+  syncCeilingMirror();
+  el('policy-interaction').value = 'default';
+  el('policy-max-repairs').value = '2';
+  nextWorkerNum = 4;
+  el('workers').replaceChildren();
+  for (const spec of initialWorkerSpecs()) createWorkerCard(spec);
+  updateAddWorker();
+  el('out').value = '';
   invalidate();
-  try{
-    if(file.size>maxBytes)throw Error('El archivo supera 1 MB.');
-    providers=parseCatalog(await file.text());
-    hasLocalCatalog=true;
-    resetSelections();
-    el('catalog-status').textContent='Catálogo local cargado: '+providers.length+' instancias.';
-  }catch(error){
-    el('catalog-status').textContent='No se cargó el catálogo. '+(error instanceof Error?error.message:'No se pudo leer el archivo.');
-  }finally{
-    input.value='';
-    input.disabled=false;
-    el('prepare').disabled=!hasLocalCatalog;
+}
+function buildSelection() {
+  const maxStr = el('policy-max-repairs').value.trim();
+  const maxRepairs = Number(maxStr);
+  if (maxStr === '' || !Number.isInteger(maxRepairs) || maxRepairs < 0 || maxRepairs > 10) {
+    return { error: 'El máximo de reparaciones debe ser un entero entre 0 y 10.' };
   }
-});
-el('form').addEventListener('submit',event=>{
-  event.preventDefault();
-  if(!hasLocalCatalog||el('prepare').disabled)return;
-  const selection={};
-  for(const [id,label,,key] of roles){
-    const p=provider(id), m=model(id);
-    if(!p&&id!=='d'&&!el(id+'-provider').value){selection[key]=null;continue;}
-    const e=el(id+'-effort').value, perm=el(id+'-perm').value;
-    if(!p||!m||!allowed(id,p).includes(perm)||(m.effort&&!m.effort.values.includes(e))){
-      status('Completa los ajustes compatibles para '+label+'.');return;
+  const interaction = el('policy-interaction').value;
+  if (interaction !== 'default' && interaction !== 'plan') return { error: 'Elige un modo de interacción válido.' };
+  const dp = providerFor('d');
+  if (!dp) return { error: 'Completa los ajustes compatibles para el director.' };
+  const dm = modelFor('d');
+  if (!dm) return { error: 'Elige un modelo para el director.' };
+  const dPerm = el('d-perm').value;
+  if (!dPerm || !dp.modes.includes(dPerm)) return { error: 'Completa los ajustes compatibles para el director.' };
+  const dEffort = el('d-effort').value;
+  if (dm.effort && (!dEffort || !dm.effort.values.includes(dEffort))) {
+    return { error: 'Completa los ajustes compatibles para el director.' };
+  }
+  const directorOptions = dm.effort ? [{ id: dm.effort.id, value: dEffort }] : [];
+  let orchestratorPhases = null;
+  if (el('d-phases-enabled').checked) {
+    if (dm.supportsOrchestratorPhases !== true) return { error: 'El modelo del director no admite fases del orquestador.' };
+    const buildPhase = which => {
+      const phaseLabel = which === 'planner' ? 'planificador' : 'ejecutor';
+      const phaseModel = phaseModelFor(which);
+      if (!phaseModel) return { error: 'Elige el modelo ' + phaseLabel + '.' };
+      let effort = null;
+      if (phaseModel.effort) {
+        const value = el('d-' + which + '-effort').value;
+        if (!value || !phaseModel.effort.values.includes(value)) return { error: 'Elige el esfuerzo del ' + phaseLabel + '.' };
+        effort = value;
+      }
+      return { model: phaseModel.id, effort };
+    };
+    const planner = buildPhase('planner');
+    if (planner.error) return { error: planner.error };
+    const executor = buildPhase('executor');
+    if (executor.error) return { error: executor.error };
+    orchestratorPhases = { planner, executor };
+  }
+  const director = {
+    providerInstanceId: dp.id,
+    model: dm.id,
+    runtimeMode: dPerm,
+    interactionMode: interaction,
+    options: directorOptions,
+    orchestratorPhases
+  };
+  const workers = [];
+  const seenIds = new Set();
+  for (const card of workerCards()) {
+    const id = card.dataset.workerId;
+    const prefix = 'w-' + id;
+    const providerId = el(prefix + '-provider').value;
+    if (!providerId) continue;
+    if (!workerIdPattern.test(id)) return { error: 'El identificador de un worker no es válido.' };
+    if (seenIds.has(id)) return { error: 'Hay workers duplicados.' };
+    seenIds.add(id);
+    const rawName = el(prefix + '-name').value;
+    const name = rawName.trim();
+    if (!name || name.length > 80 || /[\u0000-\u001f\u007f]/.test(rawName)) {
+      return { error: 'El nombre del worker ' + id + ' debe tener entre 1 y 80 caracteres sin controles.' };
     }
-    selection[key]={providerInstanceId:p.id,model:m.id,runtimeMode:perm,
-      options:m.effort?[{id:m.effort.id,value:e}]:[]};
+    const channel = el(prefix + '-channel').value;
+    if (channel !== 'delegate_task' && channel !== 'invoke_subagent') {
+      return { error: 'El canal del worker ' + id + ' no es válido.' };
+    }
+    const wp = providerFor(prefix);
+    if (!wp) return { error: 'Completa los ajustes compatibles para el worker ' + id + '.' };
+    const wm = modelFor(prefix);
+    if (!wm) return { error: 'Elige un modelo para el worker ' + id + '.' };
+    const wEffort = el(prefix + '-effort').value;
+    if (wm.effort && (!wEffort || !wm.effort.values.includes(wEffort))) {
+      return { error: 'Completa los ajustes compatibles para el worker ' + id + '.' };
+    }
+    const options = wm.effort ? [{ id: wm.effort.id, value: wEffort }] : [];
+    let role = null;
+    let nativeType = null;
+    let runtimeMode;
+    let isolation;
+    if (channel === 'delegate_task') {
+      role = el(prefix + '-role').value;
+      if (!workerRoles.includes(role)) return { error: 'Elige un rol válido para el worker ' + id + '.' };
+      runtimeMode = el(prefix + '-perm').value;
+      if (!runtimeMode || !allowed(prefix, wp).includes(runtimeMode)) {
+        return { error: 'Completa los ajustes compatibles para el worker ' + id + '.' };
+      }
+      isolation = el(prefix + '-isolation').value;
+      if (isolation !== 'shared' && isolation !== 'worktree') return { error: 'Elige un aislamiento válido para el worker ' + id + '.' };
+    } else {
+      nativeType = el(prefix + '-native-type').value;
+      if (!nativeTypes.includes(nativeType)) return { error: 'Elige un tipo nativo válido para el worker ' + id + '.' };
+      runtimeMode = 'inherit';
+      isolation = el(prefix + '-isolation').value;
+      if (isolation !== 'inherit' && isolation !== 'share' && isolation !== 'branch') {
+        return { error: 'Elige un aislamiento válido para el worker ' + id + '.' };
+      }
+    }
+    workers.push({
+      id,
+      name,
+      channel,
+      role,
+      nativeType,
+      providerInstanceId: wp.id,
+      model: wm.id,
+      runtimeMode,
+      isolation,
+      options
+    });
   }
-  el('out').value=[
+  return {
+    selection: {
+      schemaVersion: 2,
+      presetName,
+      director,
+      workers,
+      policies: { interactionMode: interaction, maxRepairs, permissionCeiling: dPerm }
+    }
+  };
+}
+function profileFromSelection(selection) {
+  return {
+    schemaVersion: selection.schemaVersion,
+    director: selection.director,
+    workers: selection.workers,
+    policies: selection.policies
+  };
+}
+function validOptions(list) {
+  return Array.isArray(list) && list.length <= 4 && list.every(opt =>
+    hasOnlyKeys(opt, ['id', 'value']) && identifier(opt.id) && identifier(opt.value));
+}
+function profileError(profile) {
+  if (!isPlainObject(profile)) return 'El perfil del preset no es un objeto válido.';
+  if (Object.prototype.hasOwnProperty.call(profile, 'presetName')) return 'El perfil del preset no debe incluir presetName.';
+  if (!hasOnlyKeys(profile, ['schemaVersion', 'director', 'workers', 'policies'])) return 'El perfil del preset contiene campos no permitidos.';
+  if (profile.schemaVersion !== 2) return 'schemaVersion del preset debe ser 2.';
+  const d = profile.director;
+  if (!isPlainObject(d)) return 'El director del preset es inválido.';
+  if (!hasOnlyKeys(d, ['providerInstanceId', 'model', 'runtimeMode', 'interactionMode', 'options', 'orchestratorPhases'])) {
+    return 'El director del preset contiene campos no permitidos.';
+  }
+  if (!identifier(d.providerInstanceId) || !identifier(d.model)) return 'El director del preset necesita instancia y modelo.';
+  if (!cap.includes(d.runtimeMode)) return 'El permiso del director del preset es inválido.';
+  if (d.interactionMode !== 'default' && d.interactionMode !== 'plan') return 'El modo de interacción del director es inválido.';
+  if (!validOptions(d.options)) return 'Las opciones del director son inválidas.';
+  if (!Object.prototype.hasOwnProperty.call(d, 'orchestratorPhases')) return 'Las fases del orquestador son inválidas.';
+  if (d.orchestratorPhases !== null) {
+    if (!hasOnlyKeys(d.orchestratorPhases, ['planner', 'executor'])) return 'Las fases del orquestador son inválidas.';
+    for (const which of ['planner', 'executor']) {
+      const phase = d.orchestratorPhases[which];
+      if (!hasOnlyKeys(phase, ['model', 'effort'])) return 'Las fases del orquestador son inválidas.';
+      if (!identifier(phase.model)) return 'Las fases del orquestador son inválidas.';
+      if (phase.effort !== null && !identifier(phase.effort)) return 'El esfuerzo de una fase es inválido.';
+    }
+  }
+  const pol = profile.policies;
+  if (!hasOnlyKeys(pol, ['interactionMode', 'maxRepairs', 'permissionCeiling'])) return 'Las políticas del preset son inválidas.';
+  if (pol.interactionMode !== 'default' && pol.interactionMode !== 'plan') return 'El modo de interacción de las políticas es inválido.';
+  if (!Number.isInteger(pol.maxRepairs) || pol.maxRepairs < 0 || pol.maxRepairs > 10) return 'El máximo de reparaciones del preset es inválido.';
+  if (!cap.includes(pol.permissionCeiling)) return 'El límite de permisos del preset es inválido.';
+  if (pol.interactionMode !== d.interactionMode) return 'Los modos de interacción del director y de las políticas no coinciden.';
+  if (pol.permissionCeiling !== d.runtimeMode) return 'El límite de permisos del preset no coincide con el director.';
+  if (!Array.isArray(profile.workers) || profile.workers.length > maxWorkers) return 'La lista de workers del preset es inválida.';
+  const seen = new Set();
+  for (const w of profile.workers) {
+    if (!hasOnlyKeys(w, ['id', 'name', 'channel', 'role', 'nativeType', 'providerInstanceId', 'model', 'runtimeMode', 'isolation', 'options'])) {
+      return 'Hay un worker inválido en el preset.';
+    }
+    if (typeof w.id !== 'string' || !workerIdPattern.test(w.id) || seen.has(w.id)) return 'Hay un worker con id inválido o duplicado.';
+    seen.add(w.id);
+    if (typeof w.name !== 'string') return 'El nombre de un worker del preset es inválido.';
+    const workerName = w.name.trim();
+    if (workerName.length < 1 || workerName.length > 80 || /[\u0000-\u001f\u007f]/.test(workerName)) {
+      return 'El nombre de un worker del preset es inválido.';
+    }
+    if (!identifier(w.providerInstanceId) || !identifier(w.model)) return 'Un worker del preset necesita instancia y modelo.';
+    if (!validOptions(w.options)) return 'Las opciones de un worker del preset son inválidas.';
+    if (w.channel === 'delegate_task') {
+      if (!workerRoles.includes(w.role) || w.nativeType !== null) return 'Un worker delegate_task del preset es inválido.';
+      if (!cap.includes(w.runtimeMode)) return 'El permiso de un worker del preset es inválido.';
+      if (cap.indexOf(w.runtimeMode) > cap.indexOf(pol.permissionCeiling)) return 'Un worker del preset supera el límite del director.';
+      if (!delegateIsolation.includes(w.isolation)) return 'El aislamiento de un worker del preset es inválido.';
+    } else if (w.channel === 'invoke_subagent') {
+      if (w.role !== null || !nativeTypes.includes(w.nativeType)) return 'Un worker invoke_subagent del preset es inválido.';
+      if (w.runtimeMode !== 'inherit') return 'Un worker invoke_subagent debe heredar permisos.';
+      if (!invokeIsolation.includes(w.isolation)) return 'El aislamiento de un worker del preset es inválido.';
+    } else {
+      return 'El canal de un worker del preset es inválido.';
+    }
+  }
+  return null;
+}
+function isValidPresetName(name) {
+  return typeof name === 'string' && name.length >= 1 && name.length <= 80 && name === name.trim() && !/[\u0000-\u001f\u007f]/.test(name);
+}
+function isValidUpdatedAt(value) {
+  return typeof value === 'string'
+    && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value)
+    && Number.isFinite(Date.parse(value));
+}
+function normalizePresetList(list) {
+  const rows = [];
+  const index = new Map();
+  if (!Array.isArray(list)) return rows;
+  for (const item of list) {
+    if (!isPlainObject(item) || typeof item.name !== 'string') continue;
+    const name = item.name.trim();
+    if (!isValidPresetName(name) || !isPlainObject(item.profile)) continue;
+    const updatedAt = typeof item.updatedAt === 'string' && item.updatedAt ? item.updatedAt : new Date().toISOString();
+    const entry = { name, updatedAt, profile: item.profile };
+    if (index.has(name)) rows[index.get(name)] = entry;
+    else {
+      index.set(name, rows.length);
+      rows.push(entry);
+    }
+  }
+  return rows.slice(0, maxPresets);
+}
+function refreshPresetSelect(selected) {
+  const select = el('preset-select');
+  const keep = selected !== undefined ? selected : select.value;
+  select.replaceChildren();
+  op(select, '', presets.length ? 'Elige un preset' : 'Sin presets guardados');
+  for (const preset of presets) op(select, preset.name, preset.name);
+  select.value = presets.some(preset => preset.name === keep) ? keep : '';
+}
+function resetDirector() {
+  customModels.d = null;
+  fillProviderOptions('d');
+  el('d-provider').value = '';
+  clearModel('d');
+  resetDirectorPhases();
+  modes('d', false);
+  hint('d');
+  syncCeilingMirror();
+}
+function loadPreset(preset) {
+  formRevision += 1;
+  resetSelections();
+  const profile = isPlainObject(preset.profile) ? preset.profile : {};
+  const warnings = [];
+  const d = isPlainObject(profile.director) ? profile.director : {};
+  applyDirectorProfile(d, warnings);
+  applyDirectorPhases(d.orchestratorPhases, warnings);
+  const pol = isPlainObject(profile.policies) ? profile.policies : {};
+  el('policy-interaction').value = pol.interactionMode === 'plan' ? 'plan' : 'default';
+  const maxRepairs = Number(pol.maxRepairs);
+  if (Number.isInteger(maxRepairs) && maxRepairs >= 0 && maxRepairs <= 10) {
+    el('policy-max-repairs').value = String(maxRepairs);
+  } else {
+    el('policy-max-repairs').value = '2';
+    warnings.push('El máximo de reparaciones del preset no era válido; se usó 2.');
+  }
+  const workerWarnings = rebuildWorkers(profile.workers);
+  for (const warning of workerWarnings) warnings.push(warning);
+  presetName = preset.name;
+  refreshPresetSelect(preset.name);
+  el('preset-select').value = preset.name;
+  if (warnings.length) status(warnings.join(' '));
+  else status('');
+  presetStatus('Preset cargado: ' + preset.name + '.');
+}
+function loadSelectedPreset() {
+  const name = el('preset-select').value.trim();
+  if (!name) {
+    presetStatus('Elige un preset para cargar.');
+    return;
+  }
+  const preset = presets.find(row => row.name === name);
+  if (!preset) {
+    presetStatus('No se encontró el preset seleccionado.');
+    return;
+  }
+  loadPreset(preset);
+}
+async function savePresetFromForm() {
+  if (presetMutating) return;
+  if (!hasLocalCatalog) {
+    presetStatus('Carga un catálogo local antes de guardar presets.');
+    return;
+  }
+  const name = el('preset-name').value.trim();
+  if (!isValidPresetName(name)) {
+    presetStatus('El nombre del preset debe tener entre 1 y 80 caracteres sin controles.');
+    return;
+  }
+  const built = buildSelection();
+  if (built.error) {
+    presetStatus(built.error);
+    return;
+  }
+  const profile = profileFromSelection(built.selection);
+  const updatedAt = new Date().toISOString();
+  if (byteLength(JSON.stringify({ name, updatedAt, profile })) > maxPresetBytes) {
+    presetStatus('El preset supera 256 KB.');
+    return;
+  }
+  const rev = formRevision;
+  presetMutating = true;
+  setPresetButtonsDisabled(true);
+  try {
+    if (serverManagedPresets && typeof window.__r1SavePreset === 'function') {
+      let result;
+      try {
+        result = await window.__r1SavePreset(name, profile);
+      } catch (error) {
+        presetStatus('No se pudo guardar el preset. ' + (error instanceof Error ? error.message : 'Error del servidor.'));
+        return;
+      }
+      if (result && typeof result === 'object' && result.error) {
+        presetStatus(String(result.error));
+        return;
+      }
+      if (!result || !Array.isArray(result.presets)) {
+        presetStatus('El servidor no devolvió la lista de presets.');
+        return;
+      }
+      presets = normalizePresetList(result.presets);
+    } else {
+      const index = presets.findIndex(row => row.name === name);
+      if (index < 0 && presets.length >= maxPresets) {
+        presetStatus('Ya hay 32 presets guardados. Elimina uno para agregar otro.');
+        return;
+      }
+      const candidate = presets.slice();
+      if (index >= 0) candidate[index] = { name, updatedAt, profile };
+      else candidate.push({ name, updatedAt, profile });
+      if (byteLength(JSON.stringify({ schemaVersion: 2, presets: candidate })) > maxPresetBytes) {
+        presetStatus('Los presets superarían 256 KB.');
+        return;
+      }
+      presets = candidate;
+    }
+  } finally {
+    presetMutating = false;
+    setPresetButtonsDisabled(false);
+  }
+  if (formRevision === rev) {
+    presetName = name;
+    refreshPresetSelect(name);
+    el('preset-select').value = name;
+    if (prepared && prepared.presetName !== name) invalidate();
+    presetStatus('Preset guardado: ' + name + '.');
+  } else {
+    refreshPresetSelect();
+    presetStatus('Preset guardado: ' + name + ' (el formulario cambió mientras se guardaba).');
+  }
+}
+async function deleteSelectedPreset() {
+  if (presetMutating) return;
+  const name = el('preset-select').value.trim();
+  if (!name) {
+    presetStatus('Elige un preset para eliminar.');
+    return;
+  }
+  if (!presets.some(row => row.name === name)) {
+    presetStatus('No se encontró el preset seleccionado.');
+    return;
+  }
+  presetMutating = true;
+  setPresetButtonsDisabled(true);
+  try {
+    if (serverManagedPresets && typeof window.__r1DeletePreset === 'function') {
+      let result;
+      try {
+        result = await window.__r1DeletePreset(name);
+      } catch (error) {
+        presetStatus('No se pudo eliminar el preset. ' + (error instanceof Error ? error.message : 'Error del servidor.'));
+        return;
+      }
+      if (result && typeof result === 'object' && result.error) {
+        presetStatus(String(result.error));
+        return;
+      }
+      if (result && Array.isArray(result.presets)) presets = normalizePresetList(result.presets);
+      else presets = presets.filter(row => row.name !== name);
+    } else {
+      presets = presets.filter(row => row.name !== name);
+    }
+  } finally {
+    presetMutating = false;
+    setPresetButtonsDisabled(false);
+  }
+  if (presetName === name) {
+    presetName = null;
+    invalidate();
+  }
+  refreshPresetSelect();
+  presetStatus('Preset eliminado: ' + name + '.');
+}
+function exportPresets() {
+  if (serverManagedPresets) return;
+  const payload = {
+    schemaVersion: 2,
+    presets: presets.map(row => ({ name: row.name, updatedAt: row.updatedAt, profile: row.profile }))
+  };
+  const seen = new Set();
+  for (const preset of payload.presets) {
+    if (!hasOnlyKeys(preset, ['name', 'updatedAt', 'profile']) || typeof preset.name !== 'string' || !isValidPresetName(preset.name)) {
+      presetStatus('Hay un preset inválido en la lista local.');
+      return;
+    }
+    if (seen.has(preset.name)) {
+      presetStatus('Hay nombres de preset duplicados.');
+      return;
+    }
+    seen.add(preset.name);
+    if (!isValidUpdatedAt(preset.updatedAt)) {
+      presetStatus('La fecha updatedAt de un preset es inválida.');
+      return;
+    }
+    const error = profileError(preset.profile);
+    if (error) {
+      presetStatus(error);
+      return;
+    }
+  }
+  const json = JSON.stringify(payload);
+  if (byteLength(json) > maxPresetBytes) {
+    presetStatus('Los presets superan 256 KB.');
+    return;
+  }
+  try {
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'r1-presets.json';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+    presetStatus('Presets exportados: ' + presets.length + '.');
+  } catch (error) {
+    presetStatus('No se pudieron exportar los presets. ' + (error instanceof Error ? error.message : 'Error local.'));
+  }
+}
+function parsePresetImport(text, size) {
+  if (size > maxPresetBytes || byteLength(text) > maxPresetBytes) return { error: 'El archivo supera 256 KB.' };
+  let data;
+  try { data = JSON.parse(text); } catch { return { error: 'JSON de presets inválido.' }; }
+  if (!isPlainObject(data)) return { error: 'El archivo de presets debe ser un objeto.' };
+  if (!hasOnlyKeys(data, ['schemaVersion', 'presets'])) return { error: 'El archivo de presets contiene campos no permitidos.' };
+  if (data.schemaVersion !== 2) return { error: 'schemaVersion de presets debe ser 2.' };
+  if (!Array.isArray(data.presets)) return { error: 'El archivo debe incluir una lista presets.' };
+  if (data.presets.length > maxPresets) return { error: 'El archivo incluye más de 32 presets.' };
+  const seen = new Set();
+  const entries = [];
+  for (const item of data.presets) {
+    if (!hasOnlyKeys(item, ['name', 'updatedAt', 'profile'])) return { error: 'Hay un preset inválido en el archivo.' };
+    if (typeof item.name !== 'string') return { error: 'Hay un nombre de preset inválido.' };
+    const name = item.name.trim();
+    if (!isValidPresetName(name)) return { error: 'Hay un nombre de preset inválido.' };
+    if (seen.has(name)) return { error: 'Hay nombres de preset duplicados.' };
+    seen.add(name);
+    if (!isValidUpdatedAt(item.updatedAt)) {
+      return { error: 'La fecha updatedAt de un preset es inválida.' };
+    }
+    const error = profileError(item.profile);
+    if (error) return { error };
+    entries.push({
+      name,
+      updatedAt: item.updatedAt,
+      profile: {
+        schemaVersion: item.profile.schemaVersion,
+        director: item.profile.director,
+        workers: item.profile.workers.map(w => ({ ...w, name: w.name.trim() })),
+        policies: item.profile.policies
+      }
+    });
+  }
+  return { entries };
+}
+async function importPresetFile(event) {
+  const input = event.currentTarget;
+  const file = input.files && input.files[0];
+  if (!file) return;
+  input.disabled = true;
+  try {
+    if (file.size > maxPresetBytes) {
+      presetStatus('El archivo supera 256 KB.');
+      return;
+    }
+    const text = await file.text();
+    const parsed = parsePresetImport(text, file.size);
+    if (parsed.error) {
+      presetStatus(parsed.error);
+      return;
+    }
+    const merged = presets.map(row => ({ name: row.name, updatedAt: row.updatedAt, profile: row.profile }));
+    for (const entry of parsed.entries) {
+      const index = merged.findIndex(row => row.name === entry.name);
+      if (index >= 0) merged[index] = entry;
+      else {
+        if (merged.length >= maxPresets) {
+          presetStatus('No se importaron: se alcanzaría el límite de 32 presets.');
+          return;
+        }
+        merged.push(entry);
+      }
+    }
+    if (byteLength(JSON.stringify({ schemaVersion: 2, presets: merged })) > maxPresetBytes) {
+      presetStatus('No se importaron: los presets superarían 256 KB.');
+      return;
+    }
+    const replacedActive = Boolean(presetName && parsed.entries.some(entry => entry.name === presetName));
+    presets = merged;
+    if (replacedActive) {
+      presetName = null;
+      formRevision += 1;
+      invalidate();
+    }
+    refreshPresetSelect();
+    presetStatus('Presets importados: ' + parsed.entries.length + '.');
+  } catch (error) {
+    presetStatus('No se importaron los presets. ' + (error instanceof Error ? error.message : 'No se pudo leer el archivo.'));
+  } finally {
+    input.value = '';
+    input.disabled = false;
+  }
+}
+function waitForSelection() {
+  el('manual').hidden = true;
+  el('confirm').hidden = false;
+  el('cancel').hidden = false;
+  waiting = true;
+  return new Promise(resolve => {
+    let settled = false;
+    const finish = result => {
+      if (settled) return;
+      settled = true;
+      waiting = false;
+      resolve(result);
+    };
+    el('confirm').onclick = () => {
+      if (prepared && !el('result').hidden) finish({ status: 'confirmed', selection: prepared });
+    };
+    el('cancel').onclick = () => finish({ status: 'cancelled' });
+  });
+}
+function prepareSelection() {
+  if (!hasLocalCatalog || el('prepare').disabled) return;
+  const built = buildSelection();
+  if (built.error) {
+    prepared = null;
+    el('result').hidden = true;
+    el('confirm').hidden = true;
+    status(built.error);
+    return;
+  }
+  prepared = built.selection;
+  el('out').value = [
     'Mis elecciones para la prueba de solo lectura de Orchestrator R1:',
-    JSON.stringify(selection,null,2),
+    JSON.stringify(prepared, null, 2),
     'Comprueba la selección antes de iniciar. Esto no autoriza cambiar permisos del hilo ni despachar workers.'
   ].join('\n');
-  el('result').hidden=false;
+  el('result').hidden = false;
+  el('confirm').hidden = !waiting;
   status('Selección preparada.');
   el('out').focus();
+}
+function setAuthoritativeCatalog(active) {
+  serverAuthoritativeCatalog = active;
+  el('catalog-file').disabled = active;
+  el('catalog-upload-label').hidden = active;
+}
+function initPicker(payload = {}) {
+  const data = isPlainObject(payload) ? payload : {};
+  if (typeof data.title === 'string' && data.title.trim() !== '') el('picker-title').textContent = data.title;
+  serverManagedPresets = data.serverManagedPresets === true;
+  el('preset-io').hidden = serverManagedPresets;
+  presets = normalizePresetList(data.presets);
+  refreshPresetSelect('');
+  if (typeof data.presetLoadError === 'string' && data.presetLoadError.trim() !== '') presetStatus(data.presetLoadError);
+  else presetStatus('');
+  if (data.catalog != null) {
+    let parsed;
+    try {
+      parsed = parseCatalog(JSON.stringify(data.catalog));
+    } catch (error) {
+      setAuthoritativeCatalog(false);
+      hasLocalCatalog = false;
+      el('prepare').disabled = true;
+      el('catalog-status').textContent = 'No se pudo inyectar el catálogo. ' + (error instanceof Error ? error.message : 'Catálogo inválido.');
+      invalidate();
+      return;
+    }
+    setAuthoritativeCatalog(true);
+    providers = parsed;
+    hasLocalCatalog = true;
+    formRevision += 1;
+    resetSelections();
+    el('catalog-status').textContent = 'Catálogo inyectado: ' + providers.length + ' instancias.';
+    el('prepare').disabled = false;
+    return;
+  }
+  setAuthoritativeCatalog(false);
+  providers = parseCatalog(el('catalog').textContent);
+  hasLocalCatalog = false;
+  resetSelections();
+  el('catalog-status').textContent = 'Catálogo de ejemplo. Carga un archivo local para preparar una selección real.';
+  el('prepare').disabled = true;
+}
+window.initPicker = initPicker;
+window.waitForSelection = waitForSelection;
+bindModelBrowser('d');
+el('d-provider').addEventListener('change', handleDirectorProviderChange);
+el('d-effort').addEventListener('change', manualEdit);
+el('d-perm').addEventListener('change', () => {
+  manualEdit();
+  syncCeilingMirror();
+  hint('d');
+  syncWorkerCeilings(true);
 });
-el('copy').addEventListener('click',()=>{
-  const out=el('out');
-  out.focus();out.select();
-  let copied=false;
-  try{copied=document.execCommand('copy');}catch(_){}
-  status(copied?'Copiado. Pega y envía el mensaje en este chat.':'Texto seleccionado. Cópialo con ⌘C o Ctrl+C y pégalo en el chat.');
+el('d-phases-enabled').addEventListener('change', () => {
+  manualEdit();
+  refreshPhaseAvailability();
 });
+for (const which of ['planner', 'executor']) {
+  el('d-' + which + '-model').addEventListener('change', () => {
+    manualEdit();
+    phaseEffortChoices(which, false);
+  });
+  el('d-' + which + '-effort').addEventListener('change', manualEdit);
+}
+el('policy-interaction').addEventListener('change', manualEdit);
+el('policy-max-repairs').addEventListener('input', manualEdit);
+el('policy-max-repairs').addEventListener('change', manualEdit);
+el('add-worker').addEventListener('click', addWorker);
+el('form').addEventListener('submit', event => {
+  event.preventDefault();
+  prepareSelection();
+});
+el('form').addEventListener('keydown', event => {
+  if (event.key !== 'Enter') return;
+  const target = event.target;
+  if (target && target.tagName === 'INPUT' && ['text', 'search', 'number'].includes(target.type)) event.preventDefault();
+});
+el('catalog-file').addEventListener('change', async event => {
+  if (serverAuthoritativeCatalog) {
+    event.currentTarget.value = '';
+    event.currentTarget.disabled = true;
+    return;
+  }
+  const input = event.currentTarget;
+  const file = input.files && input.files[0];
+  if (!file) return;
+  input.disabled = true;
+  el('prepare').disabled = true;
+  try {
+    if (file.size > maxBytes) throw Error('El archivo supera 1 MB.');
+    const text = await file.text();
+    if (serverAuthoritativeCatalog) return;
+    const parsed = parseCatalog(text);
+    providers = parsed;
+    hasLocalCatalog = true;
+    formRevision += 1;
+    resetSelections();
+    el('catalog-status').textContent = 'Catálogo local cargado: ' + providers.length + ' instancias.';
+  } catch (error) {
+    el('catalog-status').textContent = 'No se cargó el catálogo. ' + (error instanceof Error ? error.message : 'No se pudo leer el archivo.');
+  } finally {
+    input.value = '';
+    input.disabled = serverAuthoritativeCatalog;
+    el('prepare').disabled = !hasLocalCatalog;
+  }
+});
+el('preset-load').addEventListener('click', loadSelectedPreset);
+el('preset-save').addEventListener('click', savePresetFromForm);
+el('preset-delete').addEventListener('click', deleteSelectedPreset);
+el('preset-export').addEventListener('click', exportPresets);
+el('preset-import').addEventListener('change', importPresetFile);
+el('copy').addEventListener('click', () => {
+  const out = el('out');
+  out.focus();
+  out.select();
+  let copied = false;
+  try { copied = document.execCommand('copy'); } catch (_) {}
+  status(copied ? 'Copiado. Pega y envía el mensaje en este chat.' : 'Texto seleccionado. Cópialo con ⌘C o Ctrl+C y pégalo en el chat.');
+});
+providers = parseCatalog(el('catalog').textContent);
+resetSelections();
 </script></body></html>

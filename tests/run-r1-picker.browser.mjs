@@ -1,15 +1,27 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
 const widths = [320, 390, 728];
-const caseIds = ["a:different", "a:same", "d:different", "d:same"];
+const caseIds = ["ceiling:cascade", "channel:native", "d:different", "d:same", "impl:different", "impl:same", "policies:r1", "worker:dynamic"];
 const reportPrefix = "R1 picker regression: ";
 const timeout = 10_000;
+const usage = "Usage: node tests/run-r1-picker.browser.mjs [--with-return] [generated-fixture.html]";
 
-const [fixture, ...extra] = process.argv.slice(2);
-if (extra.length) throw new Error("Usage: node tests/run-r1-picker.browser.mjs [generated-fixture.html]");
+let withReturn = false;
+let fixture;
+for (const arg of process.argv.slice(2)) {
+	if (arg === "--with-return") {
+		withReturn = true;
+	} else if (arg.startsWith("-")) {
+		throw new Error(`Unknown option: ${arg}\n${usage}`);
+	} else if (fixture === undefined) {
+		fixture = arg;
+	} else {
+		throw new Error(`Too many fixture arguments.\n${usage}`);
+	}
+}
 const html = fixture
 	? readFileSync(fixture, "utf8")
 	: execFileSync(process.execPath, [fileURLToPath(new URL("./r1-picker.browser.mjs", import.meta.url))], {
@@ -54,17 +66,32 @@ async function testViewport(browser, width) {
 	}
 }
 
-const browser = await chromium.launch({ headless: true, timeout });
+const browser = await chromium.launch({ headless: true, timeout, channel: process.env.PICKER_TEST_CHANNEL || undefined });
 console.log(`Chromium ${browser.version()}`);
+let failed = false;
 try {
 	for (const width of widths) {
 		try {
 			await testViewport(browser, width);
 		} catch (error) {
-			console.error(`${width}px: ${error instanceof Error ? error.message : error}`);
+			failed = true;
 			process.exitCode = 1;
+			console.error(`${width}px: ${error instanceof Error ? error.message : error}`);
 		}
 	}
 } finally {
 	await browser.close();
+}
+if (withReturn && !failed) {
+	const result = spawnSync(
+		process.execPath,
+		[fileURLToPath(new URL("./r1-return.browser.mjs", import.meta.url))],
+		{ stdio: "inherit" },
+	);
+	if (result.error) {
+		console.error(result.error);
+		process.exitCode = 1;
+	} else if (result.status !== 0) {
+		process.exitCode = result.status ?? 1;
+	}
 }
