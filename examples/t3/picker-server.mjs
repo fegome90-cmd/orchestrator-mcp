@@ -7,13 +7,12 @@ import {
 	readFileSync,
 	readSync,
 	renameSync,
-	statSync,
 	unlinkSync,
 	writeFileSync,
-	writeSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
@@ -36,6 +35,7 @@ const MAX_CATALOG_BYTES = 1_000_000;
 const MAX_PRESETS = 32;
 const MAX_PRESETS_BYTES = 262_144;
 const DEFAULT_TIMEOUT_MS = 180_000;
+const DEFAULT_LOCK_TIMEOUT_MS = 3000;
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
 const IDENTIFIER_FORBIDDEN = /[\s"<>]/;
 const unique = (values) => new Set(values).size === values.length;
@@ -443,86 +443,70 @@ function writePresetsAtomic(presetsPath, presets) {
 	}
 }
 
-function sleepSync(delayMs) {
-	Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delayMs);
+function isSqliteBusyError(error) {
+	if (typeof error?.errcode === "number") {
+		const base = error.errcode & 0xff;
+		if (base === 5 || base === 6) return true;
+	}
+	return error?.code === "ERR_SQLITE_ERROR"
+		&& /database is locked|database table is locked|SQLITE_BUSY|SQLITE_LOCKED/i.test(String(error?.message ?? ""));
 }
 
-function withPresetsLock(presetsPath, fn) {
+export function withPresetsLock(presetsPath, fn, lockTimeoutMs = DEFAULT_LOCK_TIMEOUT_MS) {
 	const directory = dirname(presetsPath);
-	const lockPath = `${presetsPath}.lock`;
-	const token = `${process.pid}:${randomBytes(8).toString("hex")}\n`;
-	const deadline = Date.now() + 3000;
+	const lockPath = `${presetsPath}.lock.sqlite`;
+	const timeout = Number.isFinite(lockTimeoutMs)
+		? Math.max(0, Math.min(0x7fffffff, Math.trunc(lockTimeoutMs)))
+		: 0;
 	try {
 		mkdirSync(directory, { recursive: true, mode: 0o700 });
 	} catch {
 		return { ok: false, error: "Could not save the presets file." };
 	}
-	while (true) {
-		let fd;
+	try {
+		const fd = openSync(lockPath, "wx", 0o600);
 		try {
-			fd = openSync(lockPath, "wx", 0o600);
-		} catch (error) {
-			if (error?.code !== "EEXIST") {
-				return { ok: false, error: "Could not save the presets file." };
-			}
 			try {
-				const st = statSync(lockPath);
-				if (Date.now() - st.mtimeMs > 15_000) {
-					const st2 = statSync(lockPath);
-					if (st2.mtimeMs === st.mtimeMs && Date.now() - st2.mtimeMs > 15_000) {
-						try {
-							unlinkSync(lockPath);
-						} catch (unlinkError) {
-							if (unlinkError?.code !== "ENOENT") throw unlinkError;
-						}
-						continue;
-					}
-				}
-			} catch (statError) {
-				if (statError?.code === "ENOENT") continue;
-			}
-			if (Date.now() >= deadline) {
-				return { ok: false, error: "Could not acquire presets lock." };
-			}
-			const remaining = deadline - Date.now();
-			sleepSync(Math.max(1, Math.min(15 + Math.floor(Math.random() * 11), remaining)));
-			continue;
-		}
-		try {
-			writeSync(fd, token, 0, "utf8");
-		} catch {
-			try {
-				closeSync(fd);
+				chmodSync(lockPath, 0o600);
 			} catch {}
-			try {
-				unlinkSync(lockPath);
-			} catch {}
-			return { ok: false, error: "Could not save the presets file." };
-		}
-		try {
+		} finally {
 			closeSync(fd);
-		} catch {
-			try {
-				unlinkSync(lockPath);
-			} catch {}
+		}
+	} catch (error) {
+		if (error?.code !== "EEXIST") {
 			return { ok: false, error: "Could not save the presets file." };
+		}
+	}
+	let db;
+	try {
+		db = new DatabaseSync(lockPath);
+	} catch {
+		return { ok: false, error: "Could not save the presets file." };
+	}
+	try {
+		try {
+			db.exec(`PRAGMA busy_timeout = ${timeout}`);
+			db.exec("BEGIN IMMEDIATE");
+		} catch (error) {
+			return isSqliteBusyError(error)
+				? { ok: false, error: "Could not acquire presets lock." }
+				: { ok: false, error: "Could not save the presets file." };
 		}
 		try {
 			return fn();
 		} finally {
 			try {
-				const raw = readFileUpTo(lockPath, 128);
-				if (raw.toString("utf8") === token) {
-					try {
-						unlinkSync(lockPath);
-					} catch {}
-				}
+				db.exec("ROLLBACK");
 			} catch {}
 		}
+	} finally {
+		try {
+			db.close();
+		} catch {}
 	}
 }
 
-export function savePreset(presetsPath, name, rawProfile) {
+export function savePreset(presetsPath, name, rawProfile, lockTimeoutMs) {
 	const nameResult = presetNameSchema.safeParse(name);
 	if (!nameResult.success) {
 		return { ok: false, error: `Invalid preset name: ${formatIssues(nameResult.error)}` };
@@ -551,10 +535,10 @@ export function savePreset(presetsPath, name, rawProfile) {
 			presets = [...current.presets, entry];
 		}
 		return writePresetsAtomic(presetsPath, presets);
-	});
+	}, lockTimeoutMs);
 }
 
-export function deletePreset(presetsPath, name) {
+export function deletePreset(presetsPath, name, lockTimeoutMs) {
 	const nameResult = presetNameSchema.safeParse(name);
 	if (!nameResult.success) {
 		return { ok: false, error: `Invalid preset name: ${formatIssues(nameResult.error)}` };
@@ -567,7 +551,7 @@ export function deletePreset(presetsPath, name) {
 			return { ok: false, error: "Preset not found." };
 		}
 		return writePresetsAtomic(presetsPath, presets);
-	});
+	}, lockTimeoutMs);
 }
 
 function resolveRequestCatalog(argCatalog, catalogPath) {

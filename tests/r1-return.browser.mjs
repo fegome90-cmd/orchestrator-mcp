@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -77,6 +77,87 @@ function spawnSavePreset(script, presetsPath, name, profile) {
 				reject(new Error(`Concurrent save returned invalid JSON: ${stdout} (${error})`));
 			}
 		});
+	});
+}
+
+function cleanupChild(child) {
+	return new Promise((resolve) => {
+		if (child.exitCode !== null || child.signalCode !== null) {
+			child.stdin?.destroy();
+			child.stdout?.destroy();
+			child.stderr?.destroy();
+			resolve();
+			return;
+		}
+		let settled = false;
+		let timer;
+		const finish = () => {
+			if (settled) return;
+			settled = true;
+			if (timer) clearTimeout(timer);
+			child.stdin?.destroy();
+			child.stdout?.destroy();
+			child.stderr?.destroy();
+			resolve();
+		};
+		timer = setTimeout(finish, 1000);
+		child.once("close", finish);
+		child.once("error", finish);
+		if (process.platform !== "win32") {
+			try {
+				child.kill("SIGCONT");
+			} catch {}
+		}
+		try {
+			child.kill("SIGKILL");
+		} catch {}
+	});
+}
+
+function waitForLine(child, expected, timeoutMs = 5000) {
+	return new Promise((resolve, reject) => {
+		let buffer = "";
+		let settled = false;
+		const timer = setTimeout(() => {
+			if (settled) return;
+			settled = true;
+			cleanupListeners();
+			reject(new Error(`Timed out waiting for ${JSON.stringify(expected)}; received ${JSON.stringify(buffer)}`));
+		}, timeoutMs);
+		const cleanupListeners = () => {
+			clearTimeout(timer);
+			child.stdout.off("data", onData);
+			child.off("close", onClose);
+			child.off("error", onError);
+		};
+		const onData = (chunk) => {
+			if (settled) return;
+			buffer += chunk;
+			if (buffer.includes(expected)) {
+				settled = true;
+				cleanupListeners();
+				resolve(buffer);
+			}
+		};
+		const onClose = (code, signal) => {
+			if (settled) return;
+			settled = true;
+			cleanupListeners();
+			reject(
+				new Error(
+					`Child exited before ${JSON.stringify(expected)} (code ${code}, signal ${signal}); received ${JSON.stringify(buffer)}`,
+				),
+			);
+		};
+		const onError = (error) => {
+			if (settled) return;
+			settled = true;
+			cleanupListeners();
+			reject(error);
+		};
+		child.stdout.on("data", onData);
+		child.once("close", onClose);
+		child.once("error", onError);
 	});
 }
 
@@ -403,12 +484,61 @@ if (process.argv[2] === "child") {
 		};
 	};
 	await serveStdio(() => pickerServer(launch, { presetsPath, defaultTimeoutMs: 120 }));
+} else if (process.argv[2] === "hold-lock") {
+	const { withPresetsLock } = await import("../examples/t3/picker-server.mjs");
+	const holdPath = process.env.R1_HOLD_PATH;
+	const holdProfile = JSON.parse(process.env.R1_HOLD_PROFILE);
+	const result = withPresetsLock(holdPath, () => {
+		writeSync(1, "HELD\n");
+		const byte = Buffer.alloc(1);
+		const pause = new Int32Array(new SharedArrayBuffer(4));
+		while (true) {
+			let read = 0;
+			try {
+				read = readSync(0, byte, 0, 1, null);
+			} catch (error) {
+				if (error?.code === "EAGAIN") {
+					Atomics.wait(pause, 0, 0, 1);
+					continue;
+				}
+				process.exit(2);
+			}
+			if (read === 0) process.exit(3);
+			if (byte[0] === 0x0a) break;
+		}
+		writeFileSync(
+			holdPath,
+			JSON.stringify(
+				{
+					schemaVersion: 2,
+					presets: [
+						{
+							name: "Holder Preset",
+							updatedAt: "2026-01-01T00:00:00.000Z",
+							profile: holdProfile,
+						},
+					],
+				},
+				null,
+				2,
+			) + "\n",
+			{ mode: 0o600 },
+		);
+		return { ok: true };
+	});
+	if (result?.ok !== true) {
+		try {
+			writeSync(2, `${result?.error ?? "Could not hold presets lock."}\n`);
+		} catch {}
+		process.exit(1);
+	}
 } else {
-	const { deletePreset, loadPresets, pickerServer, validateSelectionAgainstCatalog } = await import(
+	const { deletePreset, loadPresets, pickerServer, savePreset, validateSelectionAgainstCatalog } = await import(
 		"../examples/t3/picker-server.mjs"
 	);
 	const tempDir = mkdtempSync(join(tmpdir(), "r1-picker-test-"));
 	const presetsPath = join(tempDir, "presets.json");
+	const trackedChildren = [];
 	const client = new Client({ name: "picker-test", version: "1" });
 	const callArgs = { title: "Synthetic v2 Test", timeoutSeconds: 60, catalog };
 	async function callPicker(args) {
@@ -673,8 +803,84 @@ process.stdout.write(JSON.stringify(result));`;
 		} finally {
 			await slowClient.close().catch(() => {});
 		}
+
+		const pausedPath = join(tempDir, "paused-presets.json");
+		const holder = spawn(process.execPath, [fileURLToPath(import.meta.url), "hold-lock"], {
+			env: { ...env, R1_HOLD_PATH: pausedPath, R1_HOLD_PROFILE: JSON.stringify(expectedProfile) },
+			stdio: ["pipe", "pipe", "pipe"],
+		});
+		trackedChildren.push(holder);
+		await waitForLine(holder, "HELD\n");
+		if (process.platform !== "win32") {
+			holder.kill("SIGSTOP");
+		}
+		await new Promise((resolve) => setTimeout(resolve, 250));
+		const blocked = savePreset(pausedPath, "Contender Early", expectedProfile, 200);
+		assert.deepEqual(blocked, { ok: false, error: "Could not acquire presets lock." });
+		assert.equal(existsSync(pausedPath), false);
+		if (process.platform !== "win32") {
+			holder.kill("SIGCONT");
+		}
+		holder.stdin.end("go\n");
+		const holderClose = await new Promise((resolve, reject) => {
+			holder.once("error", reject);
+			holder.once("close", (code, signal) => resolve({ code, signal }));
+		});
+		assert.equal(holderClose.code, 0);
+		assert.equal(holderClose.signal, null);
+		const after = savePreset(pausedPath, "Contender After", expectedProfile, 3000);
+		assert.equal(after.ok, true, after.error);
+		const pausedLoaded = loadPresets(pausedPath);
+		assert.equal(pausedLoaded.loadError, null);
+		const pausedNames = pausedLoaded.presets.map((preset) => preset.name);
+		assert.equal(pausedNames.length, 2);
+		assert.ok(pausedNames.includes("Holder Preset"));
+		assert.ok(pausedNames.includes("Contender After"));
+		assert.equal(existsSync(`${pausedPath}.lock.sqlite-journal`), false);
+		console.log("MCP picker: paused-holder-lock");
+
+		const crashPath = join(tempDir, "crash-presets.json");
+		const crashed = spawn(process.execPath, [fileURLToPath(import.meta.url), "hold-lock"], {
+			env: { ...env, R1_HOLD_PATH: crashPath, R1_HOLD_PROFILE: JSON.stringify(expectedProfile) },
+			stdio: ["pipe", "pipe", "pipe"],
+		});
+		trackedChildren.push(crashed);
+		await waitForLine(crashed, "HELD\n");
+		crashed.kill("SIGKILL");
+		await new Promise((resolve, reject) => {
+			crashed.once("error", reject);
+			crashed.once("close", resolve);
+		});
+		const crashResults = await Promise.all([
+			spawnSavePreset(concurrentScript, crashPath, "After Crash A", expectedProfile),
+			spawnSavePreset(concurrentScript, crashPath, "After Crash B", expectedProfile),
+		]);
+		for (const result of crashResults) assert.equal(result.ok, true, result.error);
+		const crashLoaded = loadPresets(crashPath);
+		assert.equal(crashLoaded.loadError, null);
+		const crashNames = crashLoaded.presets.map((preset) => preset.name);
+		assert.equal(crashNames.length, 2);
+		assert.ok(crashNames.includes("After Crash A"));
+		assert.ok(crashNames.includes("After Crash B"));
+		assert.equal(existsSync(`${crashPath}.lock.sqlite-journal`), false);
+		console.log("MCP picker: crash-recovery-lock");
+
+		if (process.platform !== "win32") {
+			assert.equal(statSync(`${presetsPath}.lock.sqlite`).mode & 0o777, 0o600);
+		}
+		const badPath = join(tempDir, "bad-presets.json");
+		mkdirSync(`${badPath}.lock.sqlite`, { recursive: true });
+		assert.deepEqual(savePreset(badPath, "Fail Closed", expectedProfile, 150), {
+			ok: false,
+			error: "Could not save the presets file.",
+		});
+		assert.equal(existsSync(badPath), false);
+		console.log("MCP picker: lock-permissions-and-failclosed");
 	} finally {
 		await client.close().catch(() => {});
+		for (const child of trackedChildren) {
+			await cleanupChild(child);
+		}
 		rmSync(tempDir, { recursive: true, force: true });
 	}
 }
