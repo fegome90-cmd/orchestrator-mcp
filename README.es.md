@@ -90,6 +90,16 @@ En este flujo, el **Simplifier** es un revisor externo de solo lectura aportado,
 
 Límites clave (consulta `tools/list` y los esquemas Zod para restricciones exactas de campos y listas): requiere Git >= 2.45.0 con `--no-lazy-fetch` y `--no-replace-objects`, objetos locales disponibles, hasta 16 rutas relativas exactas en Git sin caracteres de control ni patrones glob, y cada texto de preparación hasta 2000 caracteres. Sólo archivos regulares UTF-8 sin NUL y sin atributos locales en `.git/info/attributes`; al generar el diff se fijan `core.bigFileThreshold=512m`, `core.quotePath=true` y `diff.suppressBlankEmpty=false`, aunque eventuales overrides locales `diff.<driver>.*` en `.git/config` sobre drivers personalizados commiteados en `.gitattributes` no se anulan. Las invocaciones de `git` usan un búfer máximo de 1 MiB y timeout de 15 s (los desbordes se rechazan con `FUERA_DE_ALCANCE / LIMITE_EXCEDIDO`, nunca se truncan). No se recuperan objetos por red ni se conserva estado entre solicitudes. El flujo extremo a extremo quedó verificado con un proceso externo de Codex CLI en sandbox `read-only`; ejecutar un Simplifier con escritura bloqueada dentro de T3 Code sigue sin verificarse.
 
+## Verificación opcional de alcance Git (`scope_verify`)
+
+Con `ORCHESTRATOR_SCOPE_REPO` apuntando a la raíz absoluta de un checkout Git local de confianza (ortogonal a `ORCHESTRATOR_REVIEW_REPO`; un proceso por checkout, sin rutas de repositorio por petición), el servidor registra `scope_verify`.
+
+- Compara metadatos de diff Git commiteados entre `baseSha` y `headSha` (`--no-renames`, `baseSha` ancestro de `headSha`; `baseSha === headSha` devuelve `PASS` solo con alcance declarado, mientras que `scope.kind === "unknown"` siempre devuelve `UNKNOWN_SCOPE` con `allowedWrite: []`).
+- Evalúa `task.scope.write` por prefijos unidireccionales (`p === allowed || p.startsWith(allowed + "/")`) sin exclusiones mágicas (no ignora `odd/tasks/`).
+- Requiere Git >= 2.45.0 (`--no-lazy-fetch`) y falla cerrado ante symlinks, submódulos, typechanges, rutas no-UTF-8, `.git/info/attributes` no vacío, > 256 rutas, rutas > 2000 bytes UTF-8 o resultados MCP `CallToolResult` > 1 MiB. **No** lee blobs, no inspecciona cambios sin commitear ni acceso `read`, no prueba aislamiento físico y no autoriza merges.
+- Sólo `status === "ERROR"` (`REPO_INVALIDO`, `ANCHOR_MISMATCH`, `CRITERION_UNKNOWN`, `CONTRATO_INCONSISTENTE`, `GIT_ERROR`) y errores de esquema Zod marcan `isError: true`. `PASS`, `DRIFT`, `UNKNOWN_SCOPE` y `FUERA_DE_ALCANCE` devuelven `isError: false`.
+- Con `criterionId` opcional emite una `host_observation` lista para `audit`/`correct` (por defecto `sourceId: "host-scope-verify"` y `artifactRevision: "scope:<baseSha>..<headSha>"`).
+
 ## Calidad y CI
 
 - `npm run lint`: comprueba lint sin modificar archivos.

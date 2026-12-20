@@ -32,6 +32,7 @@ const checks = [];
 
 const childEnv = { ...process.env };
 delete childEnv.ORCHESTRATOR_REVIEW_REPO;
+delete childEnv.ORCHESTRATOR_SCOPE_REPO;
 const child = spawn(process.execPath, [entrypoint], {
 	stdio: ["pipe", "pipe", "pipe"],
 	env: childEnv,
