@@ -16,11 +16,16 @@ import {
 	reviewFinalizeInput,
 	reviewPrepareInput,
 } from "./review.js";
+import { createScopeService, scopeVerifyInput } from "./scope.js";
 
 const defaultInstructions =
 	"You are the sole director. Use these optional tools only when useful. Keep the original task contract and expected anchor in the host. An anchor matches supplied content, not authorization. Inspect actual evidence and stop when the objective is satisfied. No mandatory pipeline.";
 const reviewInstructions =
 	"You are the sole director. The four general tools are optional with no mandatory pipeline. If you start a Simplifier review with review_prepare and receive LISTO, launch one read-only Simplifier in a host-enforced sandbox and close with review_finalize using host-supplied evidence. Keep the original task contract and expected anchor in the host. An anchor matches supplied content, not authorization.";
+const scopeInstructions =
+	"You are the sole director. The four general tools are optional with no mandatory pipeline. When verifying committed Git scope with scope_verify, inspect status and outOfScopePaths from content[0].text; scope_verify checks committed baseSha..headSha metadata only and does not prove uncommitted cleanliness or physical isolation. Keep the original task contract and expected anchor in the host.";
+const reviewAndScopeInstructions =
+	"You are the sole director. The four general tools are optional with no mandatory pipeline. If you start a Simplifier review with review_prepare and receive LISTO, launch one read-only Simplifier in a host-enforced sandbox and close with review_finalize using host-supplied evidence. When verifying committed Git scope with scope_verify, inspect status and outOfScopePaths from content[0].text; scope_verify checks committed baseSha..headSha metadata only and does not prove uncommitted cleanliness or physical isolation. Keep the original task contract and expected anchor in the host.";
 const result = (value: unknown, isError = false) => ({
 	...(isError ? { isError: true } : {}),
 	content: [{ type: "text" as const, text: JSON.stringify(value) }],
@@ -33,9 +38,18 @@ const annotations = {
 };
 export function createServer() {
 	const root = process.env.ORCHESTRATOR_REVIEW_REPO;
+	const scopeRoot = process.env.ORCHESTRATOR_SCOPE_REPO;
+	const instructions =
+		root && scopeRoot
+			? reviewAndScopeInstructions
+			: root
+				? reviewInstructions
+				: scopeRoot
+					? scopeInstructions
+					: defaultInstructions;
 	const server = new McpServer(
 		{ name: "orchestrator", version: "0.2.0" },
-		{ instructions: root ? reviewInstructions : defaultInstructions },
+		{ instructions },
 	);
 	server.registerTool(
 		"plan",
@@ -105,6 +119,22 @@ export function createServer() {
 			},
 			async (input) => {
 				const report = review.finalize(input);
+				return result(report, report.status === "ERROR");
+			},
+		);
+	}
+	if (scopeRoot) {
+		const scope = createScopeService(scopeRoot);
+		server.registerTool(
+			"scope_verify",
+			{
+				description:
+					"Verify committed Git diff metadata between two exact local SHA-1 commits (baseSha must be an ancestor of headSha; an empty diff such as baseSha === headSha yields PASS only for declared scope with valid revisions, while unknown scope always yields UNKNOWN_SCOPE with allowedWrite []) against task.scope.write using unidirectional prefix matching (--no-renames) in the configured repository. Read status from the JSON in content[0].text: PASS, DRIFT, UNKNOWN_SCOPE, FUERA_DE_ALCANCE, or ERROR (only ERROR and MCP schema validation failures set isError). Does not inspect uncommitted edits, read access, or physical sandbox isolation. Optionally emits a host_observation with default artifactRevision scope:<baseSha>..<headSha> ready for audit/correct.",
+				inputSchema: scopeVerifyInput,
+				annotations,
+			},
+			async (input) => {
+				const report = scope.verify(input);
 				return result(report, report.status === "ERROR");
 			},
 		);

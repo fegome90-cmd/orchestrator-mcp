@@ -25,6 +25,7 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm test
+      - run: npm run smoke:v02
 
   chromium:
     if: github.event_name == 'pull_request'

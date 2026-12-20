@@ -1,8 +1,4 @@
-import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { realpathSync, statSync } from "node:fs";
-import { devNull } from "node:os";
-import { isAbsolute, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import * as z from "zod/v4";
 import {
@@ -16,12 +12,21 @@ import {
 	planInput,
 	TaskAnchorMismatchError,
 } from "./core.js";
+import {
+	assertNoLocalAttributes,
+	BASE_DIFF_ARGS,
+	checkCommits,
+	decodeUtf8Strict,
+	type Git,
+	GitOperationError,
+	gitReader,
+	parseRawDiff,
+	validPath,
+} from "./git.js";
 
 const MAX_TEXT = 2000;
 const MAX_LIST = 32;
 const MAX_FINDINGS = 64;
-const GIT_MAX_BUFFER = 1024 * 1024;
-const GIT_TIMEOUT_MS = 15_000;
 
 const runId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/);
 const sha = z.string().regex(/^[a-f0-9]{40}$/);
@@ -228,24 +233,6 @@ function bindManifest(m: Manifest) {
 	});
 	return { contract, expectedTaskAnchor };
 }
-function hasControlChar(value: string) {
-	for (let i = 0; i < value.length; i += 1) {
-		const code = value.charCodeAt(i);
-		if (code < 0x20 || code === 0x7f) return true;
-	}
-	return false;
-}
-function validPath(path: string) {
-	return (
-		path.trim() === path &&
-		!hasControlChar(path) &&
-		!/^(?:~|[a-zA-Z]:)/.test(path) &&
-		!/[\\*?[\]]/.test(path) &&
-		path
-			.split("/")
-			.every((part) => part !== "" && part !== "." && part !== "..")
-	);
-}
 function matches(m: Manifest, revision: string, binding: Finalize["binding"]) {
 	const { contract } = binding;
 	if (
@@ -265,14 +252,7 @@ function matches(m: Manifest, revision: string, binding: Finalize["binding"]) {
 		throw error;
 	}
 }
-class ReviewError extends Error {
-	constructor(
-		readonly status: "ERROR" | "FUERA_DE_ALCANCE" | "SIN_DIFF",
-		reason: string,
-	) {
-		super(reason);
-	}
-}
+const ReviewError = GitOperationError;
 function outside(reason: string): never {
 	throw new ReviewError("FUERA_DE_ALCANCE", reason);
 }
@@ -281,120 +261,25 @@ function failure(error: unknown) {
 		? { status: error.status, reason: error.message }
 		: { status: "ERROR" as const, reason: "CONTRATO_INCONSISTENTE" };
 }
-function decode(bytes: Buffer) {
-	try {
-		return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
-			bytes,
-		);
-	} catch {
-		return outside("ARCHIVO_NO_ADMITIDO");
-	}
-}
-function gitReader(root: string, head: string) {
-	if (!isAbsolute(root)) throw new ReviewError("ERROR", "REPO_INVALIDO");
-	let cwd: string;
-	try {
-		cwd = realpathSync(root);
-		if (!statSync(cwd).isDirectory()) throw new Error("not a directory");
-	} catch {
-		throw new ReviewError("ERROR", "REPO_INVALIDO");
-	}
-	const env = {
-		PATH: process.env.PATH,
-		SystemRoot: process.env.SystemRoot,
-		LC_ALL: "C",
-		GIT_ATTR_SOURCE: head,
-		GIT_ATTR_NOSYSTEM: "1",
-		GIT_CONFIG_NOSYSTEM: "1",
-		GIT_CONFIG_GLOBAL: devNull,
-		GIT_OPTIONAL_LOCKS: "0",
-		GIT_TERMINAL_PROMPT: "0",
-	};
-	function git(args: string[], error = "GIT_ERROR", input?: string) {
-		const r = spawnSync(
-			"git",
-			[
-				"--no-lazy-fetch",
-				"--no-replace-objects",
-				"-c",
-				`core.hooksPath=${devNull}`,
-				"-c",
-				"core.fsmonitor=false",
-				"-c",
-				`core.attributesFile=${devNull}`,
-				...args,
-			],
-			{
-				cwd,
-				env,
-				input,
-				maxBuffer: GIT_MAX_BUFFER,
-				timeout: GIT_TIMEOUT_MS,
-				killSignal: "SIGKILL",
-			},
-		);
-		if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ENOBUFS")
-			outside("LIMITE_EXCEDIDO");
-		if (r.error || r.status === null)
-			throw new ReviewError("ERROR", "GIT_ERROR");
-		if (r.status === 1 && args[0] === "merge-base")
-			outside("REVISION_NO_ADMITIDA");
-		if (r.status !== 0) throw new ReviewError("ERROR", error);
-		return r.stdout;
-	}
-	const top = git(["rev-parse", "--show-toplevel"], "REPO_INVALIDO")
-		.toString()
-		.replace(/\n$/, "");
-	if (top !== cwd) throw new ReviewError("ERROR", "REPO_INVALIDO");
-	return { cwd, git };
-}
-type Git = ReturnType<typeof gitReader>["git"];
-function checkCommits(
-	git: Git,
-	base: string,
-	head: string,
-	finalizing: boolean,
-) {
-	const types = git(
-		["cat-file", "--batch-check=%(objecttype)"],
-		"GIT_ERROR",
-		`${base}\n${head}\n`,
-	).toString();
-	if (types !== "commit\ncommit\n") {
-		if (finalizing) throw new ReviewError("ERROR", "OBJETO_NO_DISPONIBLE");
-		outside("REVISION_NO_ADMITIDA");
-	}
-}
 function inventory(git: Git, raw: Buffer) {
-	if (!raw.length) throw new ReviewError("SIN_DIFF", "DIFF_VACIO");
-	const fields = decode(raw).split("\0");
-	if (fields.pop() !== "" || fields.length % 2)
-		throw new ReviewError("ERROR", "GIT_ERROR");
-	if (fields.length > 32) outside("LIMITE_EXCEDIDO");
+	const entries = parseRawDiff(raw, {
+		maxPaths: 16,
+		maxPathLimit: 2000,
+		pathLimitUnit: "utf16",
+		allowEmpty: false,
+	});
 	const paths: string[] = [];
 	const blobs = new Set<string>();
-	for (let i = 0; i < fields.length; i += 2) {
-		const path = fields[i + 1];
-		const entry =
-			/^:(\d{6}) (\d{6}) ([a-f0-9]{40}) ([a-f0-9]{40}) ([AMD])$/.exec(
-				fields[i],
-			);
-		if (!entry) outside("ARCHIVO_NO_ADMITIDO");
-		for (const side of [1, 2]) {
-			if (entry[side] === "000000") continue;
-			if (!["100644", "100755"].includes(entry[side]))
-				outside("ARCHIVO_NO_ADMITIDO");
-			blobs.add(entry[side + 2]);
-		}
-		if (!validPath(path)) outside("RUTA_NO_ADMITIDA");
-		if (path.length > 2000) outside("LIMITE_EXCEDIDO");
-		paths.push(path);
+	for (const entry of entries) {
+		if (entry.oldMode !== "000000") blobs.add(entry.oldOid);
+		if (entry.newMode !== "000000") blobs.add(entry.newOid);
+		paths.push(entry.path);
 	}
 	for (const oid of blobs) {
 		if (
-			decode(git(["cat-file", "blob", oid], "OBJETO_NO_DISPONIBLE")).includes(
-				"\0",
-			)
+			decodeUtf8Strict(
+				git(["cat-file", "blob", oid], "OBJETO_NO_DISPONIBLE"),
+			).includes("\0")
 		)
 			outside("ARCHIVO_NO_ADMITIDO");
 	}
@@ -411,30 +296,11 @@ function prepare(root: string, input: z.infer<typeof reviewPrepareInput>) {
 	const { cwd, git } = gitReader(root, headSha);
 	checkCommits(git, baseSha, headSha, false);
 	git(["merge-base", "--is-ancestor", baseSha, headSha]);
-	const attr = git(["rev-parse", "--git-path", "info/attributes"])
-		.toString()
-		.replace(/\n$/, "");
-	let size: number | undefined;
-	try {
-		size = statSync(resolve(cwd, attr), { throwIfNoEntry: false })?.size;
-	} catch {
-		throw new ReviewError("ERROR", "GIT_ERROR");
-	}
-	if (size) outside("ATRIBUTOS_LOCALES_NO_ADMITIDOS");
-	const diffArgs = [
-		"diff",
-		"--no-ext-diff",
-		"--no-textconv",
-		"--no-color",
-		"--ignore-submodules=none",
-		"--no-relative",
-		"--no-renames",
-		`-O${devNull}`,
-	];
+	assertNoLocalAttributes(cwd, git);
 	const range = [baseSha, headSha, "--"];
 	const changedPaths = inventory(
 		git,
-		git([...diffArgs, "--raw", "-z", "--no-abbrev", ...range]),
+		git([...BASE_DIFF_ARGS, "--raw", "-z", "--no-abbrev", ...range]),
 	);
 	const bytes = git([
 		"-c",
@@ -443,7 +309,7 @@ function prepare(root: string, input: z.infer<typeof reviewPrepareInput>) {
 		"core.quotePath=true",
 		"-c",
 		"diff.suppressBlankEmpty=false",
-		...diffArgs,
+		...BASE_DIFF_ARGS,
 		"--full-index",
 		"--no-indent-heuristic",
 		"--diff-algorithm=myers",
@@ -453,7 +319,7 @@ function prepare(root: string, input: z.infer<typeof reviewPrepareInput>) {
 		"--dst-prefix=b/",
 		...range,
 	]);
-	const diff = decode(bytes);
+	const diff = decodeUtf8Strict(bytes);
 	if (!diff || diff.includes("\0") || /^Binary files .* differ$/m.test(diff))
 		outside("ARCHIVO_NO_ADMITIDO");
 	const manifest = manifestSchema.parse({
@@ -502,10 +368,10 @@ function evidence(
 			);
 			if (!entry.length) return false;
 			const oid = /^100(?:644|755) blob ([a-f0-9]{40})\t/.exec(
-				decode(entry),
+				decodeUtf8Strict(entry),
 			)?.[1];
 			if (!oid) return false;
-			const blob = decode(
+			const blob = decodeUtf8Strict(
 				git(["cat-file", "blob", oid], "OBJETO_NO_DISPONIBLE"),
 			);
 			if (blob.includes("\0")) return false;

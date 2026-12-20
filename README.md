@@ -175,6 +175,16 @@ When `ORCHESTRATOR_REVIEW_REPO` is set to the absolute path of a trusted local G
 
 See the [Spanish technical reference](README.es.md#piloto-opcional-simplifier-de-solo-lectura) for full protocol limits, Git flags, and error reasons.
 
+## Optional read-only scope verification
+
+When `ORCHESTRATOR_SCOPE_REPO` is set to the absolute path of a trusted local Git checkout (orthogonal to `ORCHESTRATOR_REVIEW_REPO`; one server process per checkout, no per-request repository paths), the server registers `scope_verify`.
+
+- Checks committed `baseSha..headSha` Git diff metadata (`--no-renames`, `baseSha` ancestor of `headSha`, empty diff `baseSha === headSha` yields `PASS` only for declared scope; `scope.kind === "unknown"` always yields `UNKNOWN_SCOPE` with `allowedWrite: []`).
+- Matches `task.scope.write` using unidirectional directory prefixes (`p === allowed || p.startsWith(allowed + "/")`) with zero magic exclusions (does not ignore `odd/tasks/`).
+- Requires Git >= 2.45.0 (`--no-lazy-fetch`) and rejects symlinks, submodules, typechanges, non-UTF-8 paths, non-empty `.git/info/attributes`, > 256 changed paths, paths > 2000 UTF-8 bytes, or serialized `CallToolResult` payloads > 1 MiB. Does **not** read file blobs, inspect uncommitted edits, verify read access, prove physical sandbox isolation, or authorize merging.
+- Only `status === "ERROR"` (including `REPO_INVALIDO`, `ANCHOR_MISMATCH`, `CRITERION_UNKNOWN`, `CONTRATO_INCONSISTENTE`) and MCP schema validation failures set `isError: true`. `PASS`, `DRIFT`, `UNKNOWN_SCOPE`, and `FUERA_DE_ALCANCE` return `isError: false`.
+- Optionally emits a `host_observation` bound to `criterionId` (default `sourceId: "host-scope-verify"`, default `artifactRevision: "scope:<baseSha>..<headSha>"`).
+
 ## Development
 
 ```sh
