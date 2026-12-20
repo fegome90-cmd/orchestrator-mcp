@@ -153,6 +153,115 @@ async function exercisePicker() {
 	const permissionIds = ["d-perm", "w-impl-perm", "w-review-perm", "w-explore-perm", "policy-ceiling"];
 	const snapshotPermissions = () => JSON.stringify(Object.fromEntries(permissionIds.map((id) => [id, el(id).value])));
 
+	const maxFixturePresetBytes = 262_144;
+	const presetOptionCount = () => el("preset-select").options.length;
+	const profileForMaxRepairs = (maxRepairs) => ({
+		schemaVersion: 2,
+		director: {
+			providerInstanceId: "fixture",
+			model: "fixture/alpha",
+			runtimeMode: "full-access",
+			interactionMode: "default",
+			options: [{ id: "thinking", value: "high" }],
+			orchestratorPhases: null,
+		},
+		workers: [],
+		policies: { interactionMode: "default", maxRepairs, permissionCeiling: "full-access" },
+	});
+	const presetEntry = (name, profile) => ({
+		name,
+		updatedAt: "2026-01-01T00:00:00.000Z",
+		profile,
+	});
+	async function importPresets(entries) {
+		const payload = JSON.stringify({ schemaVersion: 2, presets: entries });
+		assert(payload.length <= maxFixturePresetBytes, "El archivo sintético de presets supera 256 KB");
+		const input = el("preset-import");
+		assert(input && input.disabled === false, "El campo de importación de presets no está disponible");
+		const transfer = new DataTransfer();
+		transfer.items.add(new File([payload], "presets.json", { type: "application/json" }));
+		input.files = transfer.files;
+		input.dispatchEvent(new Event("change", { bubbles: true }));
+		await waitFor(
+			() => input.disabled === false && (el("preset-status").textContent ?? "").trim().length > 0,
+			"La importación de presets no terminó",
+		);
+		await nextFrame();
+		return (el("preset-status").textContent ?? "").trim();
+	}
+	function makeNearLimitPresets(targetSize) {
+		const providerBase = `provider-${"p".repeat(150)}`;
+		const modelBase = `model-${"m".repeat(150)}`;
+		const presets = Array.from({ length: 29 }, (_, presetIndex) => ({
+			name: `Preset ${String(presetIndex + 1).padStart(2, "0")}`,
+			updatedAt: "2026-01-01T00:00:00.000Z",
+			profile: {
+				schemaVersion: 2,
+				director: {
+					providerInstanceId: "fixture",
+					model: "fixture/alpha",
+					runtimeMode: "full-access",
+					interactionMode: "default",
+					options: [{ id: "thinking", value: "high" }],
+					orchestratorPhases: null,
+				},
+				workers: Array.from({ length: 12 }, (_, workerIndex) => ({
+					id: `w${workerIndex + 1}`,
+					name: `Worker ${workerIndex + 1}`,
+					channel: "delegate_task",
+					role: "implementation",
+					nativeType: null,
+					providerInstanceId: providerBase,
+					model: modelBase,
+					runtimeMode: "approval-required",
+					isolation: "shared",
+					options: [{ id: "thinking", value: "high" }],
+				})),
+				policies: { interactionMode: "default", maxRepairs: 2, permissionCeiling: "full-access" },
+			},
+		}));
+		const envelopeSize = () => JSON.stringify({ schemaVersion: 2, presets }).length;
+		let delta = targetSize - envelopeSize();
+		const growString = (getter, setter, maxLength, filler) => {
+			if (delta <= 0) return;
+			const current = getter();
+			const add = Math.min(delta, maxLength - current.length);
+			if (add <= 0) return;
+			setter(current + filler.repeat(add));
+			delta -= add;
+		};
+		const shrinkString = (getter, setter, minLength) => {
+			if (delta >= 0) return;
+			const current = getter();
+			const remove = Math.min(-delta, current.length - minLength);
+			if (remove <= 0) return;
+			setter(current.slice(0, current.length - remove));
+			delta += remove;
+		};
+		if (delta > 0) {
+			for (const preset of presets) {
+				for (const worker of preset.profile.workers) {
+					growString(() => worker.providerInstanceId, (value) => { worker.providerInstanceId = value; }, 240, "x");
+					growString(() => worker.model, (value) => { worker.model = value; }, 240, "x");
+					growString(() => worker.name, (value) => { worker.name = value; }, 80, "x");
+				}
+				growString(() => preset.name, (value) => { preset.name = value; }, 80, "s");
+			}
+		} else if (delta < 0) {
+			for (const preset of presets) {
+				for (const worker of preset.profile.workers) {
+					shrinkString(() => worker.providerInstanceId, (value) => { worker.providerInstanceId = value; }, 20);
+					shrinkString(() => worker.model, (value) => { worker.model = value; }, 20);
+					shrinkString(() => worker.name, (value) => { worker.name = value; }, 1);
+				}
+				shrinkString(() => preset.name, (value) => { preset.name = value; }, 1);
+			}
+		}
+		assert(delta === 0, `No se pudo ajustar el tamaño sintético de presets (restante: ${delta})`);
+		assert(envelopeSize() === targetSize, "El tamaño sintético de presets no coincide con el objetivo");
+		return presets;
+	}
+
 	const cases = [];
 	async function runCase(role, selection, fn) {
 		try {
@@ -465,8 +574,107 @@ async function exercisePicker() {
 			directorRuntimeMode: selection.director?.runtimeMode,
 			orchestratorPhases: phasesValue,
 		};
-		const ok = parsedOk && hiddenByRepairs && hiddenByInteraction && state.phasesUnsupported;
-		return { ok, ...state };
+		const existingOk = parsedOk && hiddenByRepairs && hiddenByInteraction && state.phasesUnsupported;
+		await resetAll();
+		await configureRole("d", { provider: "fixture", model: "fixture/alpha", effort: "high", perm: "auto-accept-edits" });
+		setValue("policy-interaction", "default");
+		setValue("policy-max-repairs", "2");
+		setValue("preset-name", "Active P");
+		el("preset-save").click();
+		await waitFor(
+			() => (el("preset-status").textContent ?? "").trim() === "Preset guardado: Active P." && optionValues("preset-select").includes("Active P"),
+			"No se guardó el preset activo Active P",
+		);
+		const activeOut = await prepare();
+		const activePrepared = parseOut();
+		const activePreparedOk =
+			activePrepared.presetName === "Active P" &&
+			activePrepared.policies?.maxRepairs === 2 &&
+			el("result").hidden === false;
+
+		const unrelatedStatus = await importPresets([presetEntry("Other P", profileForMaxRepairs(3))]);
+		const unrelatedOk =
+			unrelatedStatus === "Presets importados: 1." &&
+			el("result").hidden === false &&
+			el("out").value === activeOut &&
+			parseOut().presetName === "Active P" &&
+			optionValues("preset-select").includes("Other P");
+
+		const replacedStatus = await importPresets([presetEntry("Active P", profileForMaxRepairs(4))]);
+		const invalidatedAfterReplace = el("result").hidden === true;
+		await prepare();
+		const replacedPrepared = parseOut();
+		const clearedPresetName = replacedPrepared.presetName === null;
+		const presetImportOk =
+			activePreparedOk &&
+			unrelatedOk &&
+			replacedStatus === "Presets importados: 1." &&
+			invalidatedAfterReplace &&
+			clearedPresetName;
+
+		const nearLimitName = "Preset Nuevo";
+		const nearLimitProfile = {
+			schemaVersion: 2,
+			director: {
+				providerInstanceId: "fixture",
+				model: "fixture/alpha",
+				runtimeMode: "full-access",
+				interactionMode: "default",
+				options: [{ id: "thinking", value: "high" }],
+				orchestratorPhases: null,
+			},
+			workers: [],
+			policies: { interactionMode: "default", maxRepairs: 2, permissionCeiling: "full-access" },
+		};
+		const newEntryBytes = JSON.stringify({
+			name: nearLimitName,
+			updatedAt: new Date().toISOString(),
+			profile: nearLimitProfile,
+		}).length;
+		const nearLimitTarget = maxFixturePresetBytes - Math.floor((newEntryBytes + 1) / 2);
+		const nearLimitPresets = makeNearLimitPresets(nearLimitTarget);
+		const nearLimitSeededSize = JSON.stringify({ schemaVersion: 2, presets: nearLimitPresets }).length;
+		await window.initPicker({ catalog, presets: nearLimitPresets, title: "Prueba sintética R1", serverManagedPresets: false });
+		await waitFor(() => presetOptionCount() === 30, "No se cargaron los 29 presets sintéticos cerca del límite");
+		await configureRole("d", { provider: "fixture", model: "fixture/alpha", effort: "high", perm: "full-access" });
+		setValue("policy-interaction", "default");
+		setValue("policy-max-repairs", "2");
+		setValue("preset-name", nearLimitName);
+		const optionsBeforeNearLimit = presetOptionCount();
+		el("preset-save").click();
+		await waitFor(
+			() => (el("preset-status").textContent ?? "").trim() === "Los presets superarían 256 KB.",
+			"El guardado cerca del límite no rechazó el preset",
+		);
+		const optionsAfterNearLimit = presetOptionCount();
+		const nearLimitStatus = (el("preset-status").textContent ?? "").trim();
+		const nearLimitOk =
+			nearLimitSeededSize <= maxFixturePresetBytes &&
+			nearLimitSeededSize + newEntryBytes + 1 > maxFixturePresetBytes &&
+			nearLimitStatus === "Los presets superarían 256 KB." &&
+			optionsBeforeNearLimit === 30 &&
+			optionsAfterNearLimit === optionsBeforeNearLimit;
+		await window.initPicker({ catalog, presets: [], title: "Prueba sintética R1", serverManagedPresets: false });
+		await waitFor(() => presetOptionCount() === 1, "No se restauró la lista de presets");
+		const restoredClean = presetOptionCount() === 1 && optionValues("preset-select").length === 0;
+		const ok = existingOk && presetImportOk && nearLimitOk && restoredClean;
+		return {
+			ok,
+			...state,
+			activePreparedOk,
+			unrelatedOk,
+			replacedStatus,
+			invalidatedAfterReplace,
+			clearedPresetName,
+			presetImportOk,
+			nearLimitSeededSize,
+			newEntryBytes,
+			nearLimitStatus,
+			optionsBeforeNearLimit,
+			optionsAfterNearLimit,
+			nearLimitOk,
+			restoredClean,
+		};
 	});
 
 	await runCase("worker", "dynamic", async () => {
@@ -502,6 +710,64 @@ async function exercisePicker() {
 		const resetIds = cardIds();
 		const resetClean =
 			resetIds.length === 3 && initialWorkers.every((id) => resetIds.includes(id)) && el("add-worker").disabled === false;
+		const hugeProfile = {
+			schemaVersion: 2,
+			director: {
+				providerInstanceId: "fixture",
+				model: "fixture/alpha",
+				runtimeMode: "full-access",
+				interactionMode: "default",
+				options: [{ id: "thinking", value: "high" }],
+				orchestratorPhases: null,
+			},
+			workers: [
+				{
+					id: "w9007199254740992",
+					name: "Huge ID",
+					channel: "delegate_task",
+					role: "implementation",
+					nativeType: null,
+					providerInstanceId: "fixture",
+					model: "fixture/alpha",
+					runtimeMode: "approval-required",
+					isolation: "shared",
+					options: [{ id: "thinking", value: "high" }],
+				},
+			],
+			policies: { interactionMode: "default", maxRepairs: 2, permissionCeiling: "full-access" },
+		};
+		const hugeImportStatus = await importPresets([presetEntry("Huge ID Preset", hugeProfile)]);
+		const hugeImported =
+			hugeImportStatus === "Presets importados: 1." && optionValues("preset-select").includes("Huge ID Preset");
+		setValue("preset-select", "Huge ID Preset");
+		el("preset-load").click();
+		await waitFor(
+			() => cardIds().length === 1 && cardIds()[0] === "w9007199254740992",
+			"No se cargó el preset con ID de worker gigante",
+		);
+		const hugeLoaded = cardIds().length === 1 && cardIds()[0] === "w9007199254740992";
+		el("add-worker").click();
+		await waitFor(() => cardIds().length === 2, "No se agregó un worker tras cargar un ID gigante");
+		const hugeIds = cardIds();
+		const addedId = hugeIds.find((id) => id !== "w9007199254740992") ?? "";
+		const addedNumber = addedId.startsWith("w") ? Number(addedId.slice(1)) : Number.NaN;
+		const hugeAddOk =
+			hugeIds.length === 2 &&
+			new Set(hugeIds).size === 2 &&
+			hugeIds.includes("w9007199254740992") &&
+			/^w\d+$/.test(addedId) &&
+			addedId !== "w9007199254740992" &&
+			Number.isSafeInteger(addedNumber) &&
+			addedNumber < 1_000_000;
+		await window.initPicker({ catalog, presets: [], title: "Prueba sintética R1", serverManagedPresets: false });
+		await waitFor(() => cardIds().length === 3, "No se restauraron las 3 tarjetas tras el ID gigante");
+		const cleanAfterHugeIds = cardIds();
+		const cleanAfterHuge =
+			cleanAfterHugeIds.length === 3 &&
+			new Set(cleanAfterHugeIds).size === 3 &&
+			initialWorkers.every((id) => cleanAfterHugeIds.includes(id)) &&
+			cleanAfterHugeIds.slice().sort().join(",") === resetIds.slice().sort().join(",") &&
+			presetOptionCount() === 1;
 		await configureRole("d", { provider: "fixture", model: "fixture/alpha", effort: "high", perm: "approval-required" });
 		await prepare();
 		const selection = parseOut();
@@ -518,10 +784,21 @@ async function exercisePicker() {
 			noDuplicates,
 			resetIds,
 			resetClean,
+			hugeImportStatus,
+			hugeImported,
+			hugeLoaded,
+			hugeIds,
+			addedId,
+			hugeAddOk,
+			cleanAfterHugeIds,
+			cleanAfterHuge,
 			emptyOmitted,
 			finalWorkers: selection.workers,
 		};
-		return { ok: startsWithThree && capReached && removeWorks && noDuplicates && resetClean && emptyOmitted, ...state };
+		return {
+			ok: startsWithThree && capReached && removeWorks && noDuplicates && resetClean && hugeImported && hugeLoaded && hugeAddOk && cleanAfterHuge && emptyOmitted,
+			...state,
+		};
 	});
 
 	await nextFrame();

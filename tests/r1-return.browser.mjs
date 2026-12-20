@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,6 +8,77 @@ import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { chromium } from "playwright";
+
+const MAX_PRESETS_BYTES = 262_144;
+const MAX_CATALOG_BYTES = 1_000_000;
+const pickerServerModuleUrl = new URL("../examples/t3/picker-server.mjs", import.meta.url).href;
+
+function makePresetFixtures(count, { idLength = 200, start = 1, workerCount = 12 } = {}) {
+	const providerId = "p".repeat(idLength);
+	const modelId = "m".repeat(idLength);
+	return Array.from({ length: count }, (_, index) => ({
+		name: `Preset ${String(start + index).padStart(2, "0")}`,
+		updatedAt: "2026-01-01T00:00:00.000Z",
+		profile: {
+			schemaVersion: 2,
+			director: {
+				providerInstanceId: "fixture",
+				model: "fixture/alpha",
+				runtimeMode: "full-access",
+				interactionMode: "default",
+				options: [{ id: "thinking", value: "high" }],
+				orchestratorPhases: null,
+			},
+			workers: Array.from({ length: workerCount }, (_, workerIndex) => ({
+				id: `w${workerIndex + 1}`,
+				name: `Worker ${workerIndex + 1}`,
+				channel: "delegate_task",
+				role: "implementation",
+				nativeType: null,
+				providerInstanceId: providerId,
+				model: modelId,
+				runtimeMode: "approval-required",
+				isolation: "shared",
+				options: [{ id: "thinking", value: "high" }],
+			})),
+			policies: { interactionMode: "default", maxRepairs: 2, permissionCeiling: "full-access" },
+		},
+	}));
+}
+
+function spawnSavePreset(script, presetsPath, name, profile) {
+	return new Promise((resolve, reject) => {
+		const child = spawn(process.execPath, ["--input-type=module", "-e", script], {
+			env: {
+				...process.env,
+				R1_CONCURRENT_PATH: presetsPath,
+				R1_CONCURRENT_NAME: name,
+				R1_CONCURRENT_PROFILE: JSON.stringify(profile),
+			},
+			stdio: ["ignore", "pipe", "pipe"],
+		});
+		let stdout = "";
+		let stderr = "";
+		child.stdout.on("data", (chunk) => {
+			stdout += chunk;
+		});
+		child.stderr.on("data", (chunk) => {
+			stderr += chunk;
+		});
+		child.on("error", reject);
+		child.on("close", (code) => {
+			if (code !== 0) {
+				reject(new Error(`Concurrent save process exited with ${code}: ${stderr}`));
+				return;
+			}
+			try {
+				resolve(JSON.parse(stdout));
+			} catch (error) {
+				reject(new Error(`Concurrent save returned invalid JSON: ${stdout} (${error})`));
+			}
+		});
+	});
+}
 
 const catalog = [
 	{
@@ -177,6 +249,8 @@ async function exercise(page, action) {
 		assert.equal((await page.textContent("#picker-title")).trim(), "Synthetic v2 Test");
 		assert.ok((await page.textContent("#catalog-status")).trim().startsWith("Catálogo inyectado"));
 		assert.equal(await page.isVisible("#preset-io"), false);
+		assert.equal(await page.isDisabled("#catalog-file"), true);
+		assert.equal(await page.evaluate(() => document.getElementById("catalog-upload-label")?.hidden === true), true);
 
 		await page.selectOption("#d-provider", "fixture");
 		await pickModel(page, "d", "fixture/alpha");
@@ -309,8 +383,30 @@ if (process.argv[2] === "child") {
 		return browser;
 	};
 	await serveStdio(() => pickerServer(launch, { presetsPath }));
+} else if (process.argv[2] === "slow-launch") {
+	const { pickerServer } = await import("../examples/t3/picker-server.mjs");
+	const presetsPath = process.env.R1_PICKER_PRESETS;
+	const sentinelPath = process.env.R1_PICKER_SENTINEL;
+	assert.ok(presetsPath, "R1_PICKER_PRESETS is required");
+	assert.ok(sentinelPath, "R1_PICKER_SENTINEL is required");
+	let pageOpened = false;
+	const launch = async () => {
+		await new Promise((resolve) => setTimeout(resolve, 450));
+		return {
+			newPage: () => {
+				pageOpened = true;
+				throw new Error("should not open page");
+			},
+			close: async () => {
+				writeFileSync(sentinelPath, pageOpened ? "page-opened" : "late-closed");
+			},
+		};
+	};
+	await serveStdio(() => pickerServer(launch, { presetsPath, defaultTimeoutMs: 120 }));
 } else {
-	const { pickerServer, validateSelectionAgainstCatalog } = await import("../examples/t3/picker-server.mjs");
+	const { deletePreset, loadPresets, pickerServer, validateSelectionAgainstCatalog } = await import(
+		"../examples/t3/picker-server.mjs"
+	);
 	const tempDir = mkdtempSync(join(tmpdir(), "r1-picker-test-"));
 	const presetsPath = join(tempDir, "presets.json");
 	const client = new Client({ name: "picker-test", version: "1" });
@@ -337,7 +433,10 @@ if (process.argv[2] === "child") {
 
 		assert.deepEqual(await callPicker(callArgs), { status: "confirmed", selection: expectedSelection });
 		console.log("MCP picker: confirmed");
-		assert.equal(statSync(presetsPath).mode & 0o777, 0o600);
+		console.log("MCP picker: catalog-upload-lock");
+		if (process.platform !== "win32") {
+			assert.equal(statSync(presetsPath).mode & 0o777, 0o600);
+		}
 		const saved = JSON.parse(readFileSync(presetsPath, "utf8"));
 		assert.equal(saved.schemaVersion, 2);
 		assert.ok(Array.isArray(saved.presets));
@@ -391,12 +490,24 @@ if (process.argv[2] === "child") {
 		assert.equal(typeof invalid.content[0].text, "string");
 		console.log("MCP picker: zod-error");
 
-		const baseline = validateSelectionAgainstCatalog(expectedSelection, catalog);
+		const partialDirectorProvider = {
+			id: "fixture-partial-dir",
+			label: "Synthetic Partial Director",
+			canDirect: true,
+			canWork: false,
+			canNativeSubagent: false,
+			partial: true,
+			modes: ["approval-required"],
+			models: [{ id: "fixture-partial-dir/known", label: "Known", effort: null }],
+		};
+		const revalidationCatalog = [...catalog, partialDirectorProvider];
+
+		const baseline = validateSelectionAgainstCatalog(expectedSelection, revalidationCatalog);
 		assert.equal(baseline.ok, true, `Baseline selection should validate: ${baseline.error ?? ""}`);
 
 		const unlistedModel = structuredClone(expectedSelection);
 		unlistedModel.workers[0].model = "fixture/unlisted";
-		const unlistedResult = validateSelectionAgainstCatalog(unlistedModel, catalog);
+		const unlistedResult = validateSelectionAgainstCatalog(unlistedModel, revalidationCatalog);
 		assert.equal(unlistedResult.ok, false);
 		assert.match(unlistedResult.error, /not in the catalog/);
 
@@ -404,7 +515,7 @@ if (process.argv[2] === "child") {
 		aboveCeiling.director.runtimeMode = "approval-required";
 		aboveCeiling.policies.permissionCeiling = "approval-required";
 		aboveCeiling.workers[0].runtimeMode = "full-access";
-		const aboveCeilingResult = validateSelectionAgainstCatalog(aboveCeiling, catalog);
+		const aboveCeilingResult = validateSelectionAgainstCatalog(aboveCeiling, revalidationCatalog);
 		assert.equal(aboveCeilingResult.ok, false);
 		assert.match(aboveCeilingResult.error, /cannot exceed the director's permissions/);
 
@@ -412,7 +523,7 @@ if (process.argv[2] === "child") {
 		unsupportedNative.workers[1].providerInstanceId = "fixture-partial";
 		unsupportedNative.workers[1].model = "fixture-partial/known";
 		unsupportedNative.workers[1].options = [{ id: "variant", value: "high" }];
-		const unsupportedNativeResult = validateSelectionAgainstCatalog(unsupportedNative, catalog);
+		const unsupportedNativeResult = validateSelectionAgainstCatalog(unsupportedNative, revalidationCatalog);
 		assert.equal(unsupportedNativeResult.ok, false);
 		assert.match(unsupportedNativeResult.error, /native subagents/);
 
@@ -421,11 +532,147 @@ if (process.argv[2] === "child") {
 			planner: { model: "fixture/alpha", effort: "high" },
 			executor: { model: "fixture/alpha", effort: "low" },
 		};
-		const unsupportedPhasesResult = validateSelectionAgainstCatalog(unsupportedPhases, catalog);
+		const unsupportedPhasesResult = validateSelectionAgainstCatalog(unsupportedPhases, revalidationCatalog);
 		assert.equal(unsupportedPhasesResult.ok, false);
 		assert.match(unsupportedPhasesResult.error, /does not support orchestrator phases/);
 
+		const partialDirectorSelection = {
+			schemaVersion: 2,
+			presetName: null,
+			director: {
+				providerInstanceId: "fixture-partial-dir",
+				model: "fixture-partial-dir/unlisted",
+				runtimeMode: "approval-required",
+				interactionMode: "default",
+				options: [],
+				orchestratorPhases: null,
+			},
+			workers: [],
+			policies: { interactionMode: "default", maxRepairs: 2, permissionCeiling: "approval-required" },
+		};
+		const partialUnlistedResult = validateSelectionAgainstCatalog(partialDirectorSelection, revalidationCatalog);
+		assert.equal(partialUnlistedResult.ok, true, `Unlisted partial director should validate: ${partialUnlistedResult.error ?? ""}`);
+
+		const partialDirectorWithPhases = structuredClone(partialDirectorSelection);
+		partialDirectorWithPhases.director.orchestratorPhases = {
+			planner: { model: "fixture-partial-dir/known", effort: null },
+			executor: { model: "fixture-partial-dir/known", effort: null },
+		};
+		const partialPhasesResult = validateSelectionAgainstCatalog(partialDirectorWithPhases, revalidationCatalog);
+		assert.equal(partialPhasesResult.ok, false);
+		assert.match(partialPhasesResult.error, /fixture-partial-dir\/unlisted/);
+		assert.match(partialPhasesResult.error, /does not support orchestrator phases/);
+		assert.equal(partialPhasesResult.error.includes("undefined"), false);
+
 		console.log("MCP picker: revalidation");
+		console.log("MCP picker: partial-director-phases");
+
+		const compactPresets = makePresetFixtures(29, { idLength: 200 });
+		const removedName = "Preset 01";
+		const compactContent = `${JSON.stringify({ schemaVersion: 2, presets: compactPresets })}\n`;
+		const prettyAfterDelete = `${JSON.stringify({ schemaVersion: 2, presets: compactPresets.slice(1) }, null, 2)}\n`;
+		assert.ok(Buffer.byteLength(compactContent) <= MAX_PRESETS_BYTES, "Compact fixture exceeds 256 KB");
+		assert.ok(Buffer.byteLength(prettyAfterDelete) > MAX_PRESETS_BYTES, "Pretty fixture after delete must exceed 256 KB");
+		const compactPath = join(tempDir, "compact-presets.json");
+		writeFileSync(compactPath, compactContent, { mode: 0o600 });
+		const deleteResult = deletePreset(compactPath, removedName);
+		assert.equal(deleteResult.ok, true, deleteResult.error);
+		const compactAfter = readFileSync(compactPath);
+		assert.ok(compactAfter.length <= MAX_PRESETS_BYTES, `Compact fallback file is ${compactAfter.length} bytes`);
+		const compactAfterData = JSON.parse(compactAfter.toString("utf8"));
+		assert.equal(compactAfterData.schemaVersion, 2);
+		assert.equal(compactAfterData.presets.length, 28);
+		assert.ok(compactAfterData.presets.every((preset) => preset.name !== removedName));
+		assert.ok(compactAfterData.presets.some((preset) => preset.name === "Preset 29"));
+		console.log("MCP picker: compact-delete");
+
+		const oversizePresetsPath = join(tempDir, "oversize-presets.json");
+		writeFileSync(oversizePresetsPath, Buffer.alloc(MAX_PRESETS_BYTES + 1024, 0x20), { mode: 0o600 });
+		const oversizeLoad = loadPresets(oversizePresetsPath);
+		assert.deepEqual(oversizeLoad.presets, []);
+		assert.match(oversizeLoad.loadError ?? "", /256 KB/);
+		console.log("MCP picker: oversize-presets");
+
+		const oversizeCatalogPath = join(tempDir, "oversize-catalog.json");
+		writeFileSync(oversizeCatalogPath, Buffer.alloc(MAX_CATALOG_BYTES + 1024, 0x20), { mode: 0o600 });
+		const oversizeCatalogClient = new Client({ name: "picker-oversize-test", version: "1" });
+		try {
+			await oversizeCatalogClient.connect(
+				new StdioClientTransport({
+					command: process.execPath,
+					args: [fileURLToPath(import.meta.url), "child"],
+					env: { ...env, R1_PICKER_PRESETS: presetsPath, R1_PICKER_CATALOG: oversizeCatalogPath },
+				}),
+			);
+			const oversizeCatalogResult = await oversizeCatalogClient.callTool({
+				name: "request_model_selection",
+				arguments: {},
+			});
+			assert.equal(oversizeCatalogResult.isError, true);
+			assert.match(oversizeCatalogResult.content?.[0]?.text ?? "", /exceeds 1 MB/);
+			console.log("MCP picker: oversize-catalog");
+		} finally {
+			await oversizeCatalogClient.close().catch(() => {});
+		}
+
+		const concurrentScript = `import { savePreset } from ${JSON.stringify(pickerServerModuleUrl)};
+const result = savePreset(
+  process.env.R1_CONCURRENT_PATH,
+  process.env.R1_CONCURRENT_NAME,
+  JSON.parse(process.env.R1_CONCURRENT_PROFILE),
+);
+process.stdout.write(JSON.stringify(result));`;
+		const concurrentPath = join(tempDir, "concurrent-presets.json");
+		const concurrentNames = [];
+		for (let round = 1; round <= 5; round += 1) {
+			const nameA = `Preset A ${round}`;
+			const nameB = `Preset B ${round}`;
+			const results = await Promise.all([
+				spawnSavePreset(concurrentScript, concurrentPath, nameA, expectedProfile),
+				spawnSavePreset(concurrentScript, concurrentPath, nameB, expectedProfile),
+			]);
+			for (const result of results) assert.equal(result.ok, true, result.error);
+			concurrentNames.push(nameA, nameB);
+		}
+		const concurrentLoad = loadPresets(concurrentPath);
+		assert.equal(concurrentLoad.loadError, null);
+		const concurrentLoadedNames = concurrentLoad.presets.map((preset) => preset.name);
+		for (const name of concurrentNames) {
+			assert.ok(concurrentLoadedNames.includes(name), `Missing concurrent preset ${name}`);
+		}
+		assert.equal(concurrentLoadedNames.length, concurrentNames.length);
+		console.log("MCP picker: concurrent-save");
+
+		const sentinelPath = join(tempDir, "slow-launch-sentinel.txt");
+		const slowClient = new Client({ name: "picker-slow-test", version: "1" });
+		try {
+			await slowClient.connect(
+				new StdioClientTransport({
+					command: process.execPath,
+					args: [fileURLToPath(import.meta.url), "slow-launch"],
+					env: {
+						...env,
+						R1_PICKER_PRESETS: join(tempDir, "slow-presets.json"),
+						R1_PICKER_SENTINEL: sentinelPath,
+					},
+				}),
+			);
+			const started = Date.now();
+			const slowResult = await slowClient.callTool({ name: "request_model_selection", arguments: {} });
+			const elapsed = Date.now() - started;
+			assert.ok(!slowResult.isError, slowResult.content?.[0]?.text ?? "Slow launch request failed");
+			assert.deepEqual(JSON.parse(slowResult.content?.[0]?.text ?? ""), { status: "expired" });
+			assert.ok(elapsed < 420, `Slow launch timeout took ${elapsed} ms`);
+			const deadline = Date.now() + 1500;
+			while (!existsSync(sentinelPath)) {
+				if (Date.now() > deadline) throw new Error("Late browser was not closed after timeout");
+				await new Promise((resolve) => setTimeout(resolve, 25));
+			}
+			assert.equal(readFileSync(sentinelPath, "utf8"), "late-closed");
+			console.log("MCP picker: slow-launch-timeout");
+		} finally {
+			await slowClient.close().catch(() => {});
+		}
 	} finally {
 		await client.close().catch(() => {});
 		rmSync(tempDir, { recursive: true, force: true });

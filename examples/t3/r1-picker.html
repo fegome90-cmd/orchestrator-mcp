@@ -65,7 +65,7 @@ textarea{min-height:122px;resize:vertical;font-family:ui-monospace,monospace}
 <h1 id="picker-title">Selector de Orchestrator R1</h1>
 <p>Selecciona instancia, modelo, esfuerzo y permisos para el director y cada worker. Las instancias no elegibles siguen visibles con su motivo.</p>
 <p><small>Los permisos de un worker no pueden superar los del director. La ficha no consulta cuentas ni ejecuta agentes.</small></p>
-<label>Catálogo local de T3 (JSON)<input id="catalog-file" type="file" accept=".json,application/json"></label>
+<label id="catalog-upload-label">Catálogo local de T3 (JSON)<input id="catalog-file" type="file" accept=".json,application/json"></label>
 <small id="catalog-status" role="status">Catálogo de ejemplo. Carga un archivo local para preparar una selección real.</small>
 </div>
 <form id="form" novalidate>
@@ -239,6 +239,7 @@ const maxModels = 2000;
 const maxPresetBytes = 262_144;
 const maxPresets = 32;
 const maxWorkers = 12;
+const maxSafeWorkerCounter = 1_000_000;
 const modelPageSize = 24;
 const perms = {
   'approval-required': ['Supervisado', 'Pide aprobación para comandos y cambios.'],
@@ -257,6 +258,7 @@ let hasLocalCatalog = false;
 let presets = [];
 let presetName = null;
 let serverManagedPresets = false;
+let serverAuthoritativeCatalog = false;
 let formRevision = 0;
 let presetMutating = false;
 let prepared = null;
@@ -924,10 +926,22 @@ function updateAddWorker() {
 }
 function addWorker() {
   if (workerCards().length >= maxWorkers) return;
-  let n = nextWorkerNum;
-  while (workerCards().some(card => card.dataset.workerId === 'w' + n)) n += 1;
-  nextWorkerNum = n + 1;
-  createWorkerCard({ id: 'w' + n, name: 'Worker ' + n, channel: 'delegate_task', role: 'implementation' });
+  const existing = new Set(workerCards().map(card => card.dataset.workerId));
+  if (!Number.isSafeInteger(nextWorkerNum) || nextWorkerNum < 4 || nextWorkerNum >= maxSafeWorkerCounter) nextWorkerNum = 4;
+  let chosen = null;
+  const start = nextWorkerNum;
+  for (let step = 0; step < maxWorkers + 2 && start + step < maxSafeWorkerCounter; step += 1) {
+    const n = start + step;
+    if (!existing.has('w' + n)) { chosen = n; break; }
+  }
+  if (chosen === null) {
+    for (let n = 4; n < 4 + maxWorkers + 2 && n < maxSafeWorkerCounter; n += 1) {
+      if (!existing.has('w' + n)) { chosen = n; break; }
+    }
+  }
+  if (chosen === null) return;
+  nextWorkerNum = chosen + 1 >= maxSafeWorkerCounter ? 4 : chosen + 1;
+  createWorkerCard({ id: 'w' + chosen, name: 'Worker ' + chosen, channel: 'delegate_task', role: 'implementation' });
   manualEdit();
 }
 function handleChannelChange(prefix) {
@@ -959,7 +973,11 @@ function handleDirectorProviderChange() {
 function advanceCounter(ids) {
   for (const id of ids) {
     const match = /^w(\d+)$/.exec(id || '');
-    if (match) nextWorkerNum = Math.max(nextWorkerNum, Number(match[1]) + 1);
+    if (!match) continue;
+    const n = Number(match[1]);
+    if (Number.isSafeInteger(n) && n >= 4 && n < maxSafeWorkerCounter) {
+      nextWorkerNum = Math.max(nextWorkerNum, n + 1);
+    }
   }
 }
 function rebuildWorkers(list) {
@@ -1344,15 +1362,18 @@ async function savePresetFromForm() {
       presets = normalizePresetList(result.presets);
     } else {
       const index = presets.findIndex(row => row.name === name);
-      if (index >= 0) {
-        presets[index] = { name, updatedAt, profile };
-      } else {
-        if (presets.length >= maxPresets) {
-          presetStatus('Ya hay 32 presets guardados. Elimina uno para agregar otro.');
-          return;
-        }
-        presets.push({ name, updatedAt, profile });
+      if (index < 0 && presets.length >= maxPresets) {
+        presetStatus('Ya hay 32 presets guardados. Elimina uno para agregar otro.');
+        return;
       }
+      const candidate = presets.slice();
+      if (index >= 0) candidate[index] = { name, updatedAt, profile };
+      else candidate.push({ name, updatedAt, profile });
+      if (byteLength(JSON.stringify({ schemaVersion: 2, presets: candidate })) > maxPresetBytes) {
+        presetStatus('Los presets superarían 256 KB.');
+        return;
+      }
+      presets = candidate;
     }
   } finally {
     presetMutating = false;
@@ -1526,7 +1547,13 @@ async function importPresetFile(event) {
       presetStatus('No se importaron: los presets superarían 256 KB.');
       return;
     }
+    const replacedActive = Boolean(presetName && parsed.entries.some(entry => entry.name === presetName));
     presets = merged;
+    if (replacedActive) {
+      presetName = null;
+      formRevision += 1;
+      invalidate();
+    }
     refreshPresetSelect();
     presetStatus('Presets importados: ' + parsed.entries.length + '.');
   } catch (error) {
@@ -1576,6 +1603,11 @@ function prepareSelection() {
   status('Selección preparada.');
   el('out').focus();
 }
+function setAuthoritativeCatalog(active) {
+  serverAuthoritativeCatalog = active;
+  el('catalog-file').disabled = active;
+  el('catalog-upload-label').hidden = active;
+}
 function initPicker(payload = {}) {
   const data = isPlainObject(payload) ? payload : {};
   if (typeof data.title === 'string' && data.title.trim() !== '') el('picker-title').textContent = data.title;
@@ -1590,12 +1622,14 @@ function initPicker(payload = {}) {
     try {
       parsed = parseCatalog(JSON.stringify(data.catalog));
     } catch (error) {
+      setAuthoritativeCatalog(false);
       hasLocalCatalog = false;
       el('prepare').disabled = true;
       el('catalog-status').textContent = 'No se pudo inyectar el catálogo. ' + (error instanceof Error ? error.message : 'Catálogo inválido.');
       invalidate();
       return;
     }
+    setAuthoritativeCatalog(true);
     providers = parsed;
     hasLocalCatalog = true;
     formRevision += 1;
@@ -1604,6 +1638,7 @@ function initPicker(payload = {}) {
     el('prepare').disabled = false;
     return;
   }
+  setAuthoritativeCatalog(false);
   providers = parseCatalog(el('catalog').textContent);
   hasLocalCatalog = false;
   resetSelections();
@@ -1646,6 +1681,11 @@ el('form').addEventListener('keydown', event => {
   if (target && target.tagName === 'INPUT' && ['text', 'search', 'number'].includes(target.type)) event.preventDefault();
 });
 el('catalog-file').addEventListener('change', async event => {
+  if (serverAuthoritativeCatalog) {
+    event.currentTarget.value = '';
+    event.currentTarget.disabled = true;
+    return;
+  }
   const input = event.currentTarget;
   const file = input.files && input.files[0];
   if (!file) return;
@@ -1653,7 +1693,9 @@ el('catalog-file').addEventListener('change', async event => {
   el('prepare').disabled = true;
   try {
     if (file.size > maxBytes) throw Error('El archivo supera 1 MB.');
-    const parsed = parseCatalog(await file.text());
+    const text = await file.text();
+    if (serverAuthoritativeCatalog) return;
+    const parsed = parseCatalog(text);
     providers = parsed;
     hasLocalCatalog = true;
     formRevision += 1;
@@ -1663,7 +1705,7 @@ el('catalog-file').addEventListener('change', async event => {
     el('catalog-status').textContent = 'No se cargó el catálogo. ' + (error instanceof Error ? error.message : 'No se pudo leer el archivo.');
   } finally {
     input.value = '';
-    input.disabled = false;
+    input.disabled = serverAuthoritativeCatalog;
     el('prepare').disabled = !hasLocalCatalog;
   }
 });

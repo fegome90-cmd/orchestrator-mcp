@@ -1,11 +1,16 @@
 import { randomBytes } from "node:crypto";
 import {
 	chmodSync,
+	closeSync,
 	mkdirSync,
+	openSync,
 	readFileSync,
+	readSync,
 	renameSync,
+	statSync,
 	unlinkSync,
 	writeFileSync,
+	writeSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -270,22 +275,22 @@ export function validateSelectionAgainstCatalog(selection, catalog) {
 	if (directorModel) {
 		const optionError = checkEffortOptions(value.director.options, directorModel, "Director");
 		if (optionError) return fail(optionError);
-		if (value.director.orchestratorPhases !== null) {
-			if (directorModel.supportsOrchestratorPhases !== true) {
-				return fail(`Director model "${directorModel.id}" does not support orchestrator phases.`);
-			}
-			for (const [phaseName, phase] of [
-				["planner", value.director.orchestratorPhases.planner],
-				["executor", value.director.orchestratorPhases.executor],
-			]) {
-				const phaseModel = directorProvider.models?.find((model) => model.id === phase.model);
-				if (!phaseModel) return fail(`Orchestrator ${phaseName} model "${phase.model}" is not in the catalog.`);
-				const effort = phaseModel.effort ?? null;
-				if (effort == null) {
-					if (phase.effort !== null) return fail(`Orchestrator ${phaseName} model has no effort; effort must be null.`);
-				} else if (phase.effort === null || !effort.values.includes(phase.effort)) {
-					return fail(`Orchestrator ${phaseName} effort is not valid for model "${phaseModel.id}".`);
-				}
+	}
+	if (value.director.orchestratorPhases !== null) {
+		if (directorModel?.supportsOrchestratorPhases !== true) {
+			return fail(`Director model "${directorModel?.id ?? value.director.model}" does not support orchestrator phases.`);
+		}
+		for (const [phaseName, phase] of [
+			["planner", value.director.orchestratorPhases.planner],
+			["executor", value.director.orchestratorPhases.executor],
+		]) {
+			const phaseModel = directorProvider.models?.find((model) => model.id === phase.model);
+			if (!phaseModel) return fail(`Orchestrator ${phaseName} model "${phase.model}" is not in the catalog.`);
+			const effort = phaseModel.effort ?? null;
+			if (effort == null) {
+				if (phase.effort !== null) return fail(`Orchestrator ${phaseName} model has no effort; effort must be null.`);
+			} else if (phase.effort === null || !effort.values.includes(phase.effort)) {
+				return fail(`Orchestrator ${phaseName} effort is not valid for model "${phaseModel.id}".`);
 			}
 		}
 	}
@@ -334,10 +339,35 @@ export const presetsFileSchema = z.object({
 	}
 });
 
+function readFileUpTo(filePath, maxBytes) {
+	const fd = openSync(filePath, "r");
+	try {
+		const chunks = [];
+		let total = 0;
+		let position = 0;
+		const limit = maxBytes + 1;
+		while (total < limit) {
+			const toRead = Math.min(64 * 1024, limit - total);
+			const chunk = Buffer.allocUnsafe(toRead);
+			const bytesRead = readSync(fd, chunk, 0, toRead, position);
+			if (bytesRead === 0) break;
+			position += bytesRead;
+			total += bytesRead;
+			chunks.push(bytesRead === toRead ? chunk : chunk.subarray(0, bytesRead));
+			if (total > maxBytes) break;
+		}
+		return Buffer.concat(chunks, total);
+	} finally {
+		try {
+			closeSync(fd);
+		} catch {}
+	}
+}
+
 export function loadPresets(presetsPath) {
 	let raw;
 	try {
-		raw = readFileSync(presetsPath);
+		raw = readFileUpTo(presetsPath, MAX_PRESETS_BYTES);
 	} catch (error) {
 		if (error && error.code === "ENOENT") return { presets: [], loadError: null };
 		return { presets: [], loadError: "Could not read the presets file." };
@@ -361,7 +391,7 @@ export function loadPresets(presetsPath) {
 function readPresetsForWrite(presetsPath) {
 	let raw;
 	try {
-		raw = readFileSync(presetsPath);
+		raw = readFileUpTo(presetsPath, MAX_PRESETS_BYTES);
 	} catch (error) {
 		if (error && error.code === "ENOENT") return { ok: true, presets: [] };
 		return { ok: false, error: "Could not read the presets file." };
@@ -383,9 +413,16 @@ function readPresetsForWrite(presetsPath) {
 }
 
 function writePresetsAtomic(presetsPath, presets) {
-	const content = `${JSON.stringify({ schemaVersion: 2, presets }, null, 2)}\n`;
-	if (Buffer.byteLength(content, "utf8") > MAX_PRESETS_BYTES) {
-		return { ok: false, error: "Presets file would exceed 256 KB." };
+	const pretty = `${JSON.stringify({ schemaVersion: 2, presets }, null, 2)}\n`;
+	let content;
+	if (Buffer.byteLength(pretty, "utf8") <= MAX_PRESETS_BYTES) {
+		content = pretty;
+	} else {
+		const compact = `${JSON.stringify({ schemaVersion: 2, presets })}\n`;
+		if (Buffer.byteLength(compact, "utf8") > MAX_PRESETS_BYTES) {
+			return { ok: false, error: "Presets file would exceed 256 KB." };
+		}
+		content = compact;
 	}
 	const directory = dirname(presetsPath);
 	const tmpPath = `${presetsPath}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
@@ -406,6 +443,85 @@ function writePresetsAtomic(presetsPath, presets) {
 	}
 }
 
+function sleepSync(delayMs) {
+	Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delayMs);
+}
+
+function withPresetsLock(presetsPath, fn) {
+	const directory = dirname(presetsPath);
+	const lockPath = `${presetsPath}.lock`;
+	const token = `${process.pid}:${randomBytes(8).toString("hex")}\n`;
+	const deadline = Date.now() + 3000;
+	try {
+		mkdirSync(directory, { recursive: true, mode: 0o700 });
+	} catch {
+		return { ok: false, error: "Could not save the presets file." };
+	}
+	while (true) {
+		let fd;
+		try {
+			fd = openSync(lockPath, "wx", 0o600);
+		} catch (error) {
+			if (error?.code !== "EEXIST") {
+				return { ok: false, error: "Could not save the presets file." };
+			}
+			try {
+				const st = statSync(lockPath);
+				if (Date.now() - st.mtimeMs > 15_000) {
+					const st2 = statSync(lockPath);
+					if (st2.mtimeMs === st.mtimeMs && Date.now() - st2.mtimeMs > 15_000) {
+						try {
+							unlinkSync(lockPath);
+						} catch (unlinkError) {
+							if (unlinkError?.code !== "ENOENT") throw unlinkError;
+						}
+						continue;
+					}
+				}
+			} catch (statError) {
+				if (statError?.code === "ENOENT") continue;
+			}
+			if (Date.now() >= deadline) {
+				return { ok: false, error: "Could not acquire presets lock." };
+			}
+			const remaining = deadline - Date.now();
+			sleepSync(Math.max(1, Math.min(15 + Math.floor(Math.random() * 11), remaining)));
+			continue;
+		}
+		try {
+			writeSync(fd, token, 0, "utf8");
+		} catch {
+			try {
+				closeSync(fd);
+			} catch {}
+			try {
+				unlinkSync(lockPath);
+			} catch {}
+			return { ok: false, error: "Could not save the presets file." };
+		}
+		try {
+			closeSync(fd);
+		} catch {
+			try {
+				unlinkSync(lockPath);
+			} catch {}
+			return { ok: false, error: "Could not save the presets file." };
+		}
+		try {
+			return fn();
+		} finally {
+			try {
+				const raw = readFileUpTo(lockPath, 128);
+				if (raw.toString("utf8") === token) {
+					try {
+						unlinkSync(lockPath);
+					} catch {}
+				}
+			} catch {}
+		}
+	}
+}
+
 export function savePreset(presetsPath, name, rawProfile) {
 	const nameResult = presetNameSchema.safeParse(name);
 	if (!nameResult.success) {
@@ -415,25 +531,27 @@ export function savePreset(presetsPath, name, rawProfile) {
 	if (!profileResult.success) {
 		return { ok: false, error: `Invalid profile: ${formatIssues(profileResult.error)}` };
 	}
-	const current = readPresetsForWrite(presetsPath);
-	if (!current.ok) return current;
-	const entry = {
-		name: nameResult.data,
-		updatedAt: new Date().toISOString(),
-		profile: profileResult.data,
-	};
-	const index = current.presets.findIndex((preset) => preset.name === entry.name);
-	let presets;
-	if (index >= 0) {
-		presets = current.presets.slice();
-		presets[index] = entry;
-	} else {
-		if (current.presets.length >= MAX_PRESETS) {
-			return { ok: false, error: `Presets limit reached (${MAX_PRESETS}).` };
+	return withPresetsLock(presetsPath, () => {
+		const current = readPresetsForWrite(presetsPath);
+		if (!current.ok) return current;
+		const entry = {
+			name: nameResult.data,
+			updatedAt: new Date().toISOString(),
+			profile: profileResult.data,
+		};
+		const index = current.presets.findIndex((preset) => preset.name === entry.name);
+		let presets;
+		if (index >= 0) {
+			presets = current.presets.slice();
+			presets[index] = entry;
+		} else {
+			if (current.presets.length >= MAX_PRESETS) {
+				return { ok: false, error: `Presets limit reached (${MAX_PRESETS}).` };
+			}
+			presets = [...current.presets, entry];
 		}
-		presets = [...current.presets, entry];
-	}
-	return writePresetsAtomic(presetsPath, presets);
+		return writePresetsAtomic(presetsPath, presets);
+	});
 }
 
 export function deletePreset(presetsPath, name) {
@@ -441,13 +559,15 @@ export function deletePreset(presetsPath, name) {
 	if (!nameResult.success) {
 		return { ok: false, error: `Invalid preset name: ${formatIssues(nameResult.error)}` };
 	}
-	const current = readPresetsForWrite(presetsPath);
-	if (!current.ok) return current;
-	const presets = current.presets.filter((preset) => preset.name !== nameResult.data);
-	if (presets.length === current.presets.length) {
-		return { ok: false, error: "Preset not found." };
-	}
-	return writePresetsAtomic(presetsPath, presets);
+	return withPresetsLock(presetsPath, () => {
+		const current = readPresetsForWrite(presetsPath);
+		if (!current.ok) return current;
+		const presets = current.presets.filter((preset) => preset.name !== nameResult.data);
+		if (presets.length === current.presets.length) {
+			return { ok: false, error: "Preset not found." };
+		}
+		return writePresetsAtomic(presetsPath, presets);
+	});
 }
 
 function resolveRequestCatalog(argCatalog, catalogPath) {
@@ -457,7 +577,7 @@ function resolveRequestCatalog(argCatalog, catalogPath) {
 	if (catalogPath) {
 		let raw;
 		try {
-			raw = readFileSync(catalogPath);
+			raw = readFileUpTo(catalogPath, MAX_CATALOG_BYTES);
 		} catch {
 			return { ok: false, error: "Invalid R1_PICKER_CATALOG: could not read file." };
 		}
@@ -493,44 +613,64 @@ async function requestSelection(launch, signal, config) {
 	let page;
 	let timer;
 	let closed = false;
+	let timedOut = false;
+	let aborted = false;
 	let resolveStopped;
 	const stopped = new Promise((resolve) => {
 		resolveStopped = resolve;
 	});
+	const interrupted = () => timedOut || aborted || closed || signal?.aborted;
+	const interruptedStatus = () => timedOut ? { status: "expired" } : { status: "cancelled" };
 	const abort = () => {
+		aborted = true;
 		resolveStopped?.({ status: "cancelled" });
 		void browser?.close().catch(() => {});
 	};
+	signal?.addEventListener("abort", abort, { once: true });
+	timer = setTimeout(() => {
+		timedOut = true;
+		resolveStopped?.({ status: "expired" });
+		void browser?.close().catch(() => {});
+	}, timeoutMs);
 	try {
-		browser = await launch();
-		signal?.addEventListener("abort", abort, { once: true });
-		if (signal?.aborted) {
-			abort();
-			return { status: "cancelled" };
-		}
-		page = await browser.newPage({ offline: true, serviceWorkers: "block" });
-		page.once("close", () => {
-			closed = true;
-			resolveStopped?.({ status: "cancelled" });
-		});
-		await page.exposeFunction("__r1SavePreset", (name, profile) => savePreset(presetsPath, name, profile));
-		await page.exposeFunction("__r1DeletePreset", (name) => deletePreset(presetsPath, name));
-		await page.setContent(html);
-		if (closed || page.isClosed() || signal?.aborted) return { status: "cancelled" };
-		await page.evaluate((payload) => window.initPicker(payload), {
-			catalog: effectiveCatalog,
-			presets,
-			title: title ?? null,
-			presetLoadError,
-			serverManagedPresets: true,
-		});
-		if (closed || page.isClosed() || signal?.aborted) return { status: "cancelled" };
-		timer = setTimeout(() => resolveStopped?.({ status: "expired" }), timeoutMs);
-		const decision = page.evaluate(() => window.waitForSelection());
-		decision.catch(() => {});
-		return await Promise.race([decision, stopped]);
+		const flow = (async () => {
+			const launched = await launch();
+			if (interrupted()) {
+				await launched?.close().catch(() => {});
+				return interruptedStatus();
+			}
+			browser = launched;
+			if (interrupted()) return interruptedStatus();
+			page = await browser.newPage({ offline: true, serviceWorkers: "block" });
+			if (interrupted()) return interruptedStatus();
+			page.once("close", () => {
+				closed = true;
+				resolveStopped?.({ status: "cancelled" });
+			});
+			await page.exposeFunction("__r1SavePreset", (name, profile) => savePreset(presetsPath, name, profile));
+			if (interrupted()) return interruptedStatus();
+			await page.exposeFunction("__r1DeletePreset", (name) => deletePreset(presetsPath, name));
+			if (interrupted()) return interruptedStatus();
+			await page.setContent(html);
+			if (interrupted()) return interruptedStatus();
+			await page.evaluate((payload) => window.initPicker(payload), {
+				catalog: effectiveCatalog,
+				presets,
+				title: title ?? null,
+				presetLoadError,
+				serverManagedPresets: true,
+			});
+			if (interrupted()) return interruptedStatus();
+			return await page.evaluate(() => window.waitForSelection());
+		})();
+		flow.catch(() => {});
+		const winner = await Promise.race([flow, stopped]);
+		if (timedOut) return { status: "expired" };
+		if (aborted || closed || signal?.aborted) return { status: "cancelled" };
+		return winner;
 	} catch (error) {
-		if (closed || page?.isClosed() || signal?.aborted) return { status: "cancelled" };
+		if (timedOut) return { status: "expired" };
+		if (aborted || closed || page?.isClosed() || signal?.aborted) return { status: "cancelled" };
 		throw error;
 	} finally {
 		clearTimeout(timer);
