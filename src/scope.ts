@@ -93,10 +93,7 @@ export type ScopeVerifyResult =
 	  };
 
 type ObservationStatus =
-	| "PASS"
-	| "DRIFT"
-	| "UNKNOWN_SCOPE"
-	| "FUERA_DE_ALCANCE";
+	"PASS" | "DRIFT" | "UNKNOWN_SCOPE" | "FUERA_DE_ALCANCE";
 
 function buildScopeObservation(
 	input: ScopeVerifyInput,
